@@ -123,7 +123,7 @@ function paint(frame: Frame): void {
 }
 function schedule(): void {
   window.clearTimeout(timer);
-  timer = window.setTimeout(poll, state?.moving ? 40 : 350);
+  timer = window.setTimeout(poll, state?.moving ? 16 : 350);
 }
 async function poll(): Promise<void> {
   const current = epoch;

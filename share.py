@@ -31,6 +31,8 @@ FORMATS = {
         False,
         [
             "Object effects and motion paths",
+            "SDRW uses static vector artwork. SVG support and text layout vary by reader.",
+            "WebP and BMP use their first frame as PNG.",
             "Sound effects and background music",
             "Flip and Spin transitions",
         ],
@@ -165,7 +167,7 @@ def _outline(document, with_notes):
         slide = document.slide_details(ref["id"])
         lines += [f"## {number}. {slide['title']}" + (" (hidden)" if slide["hidden"] else ""), ""]
         for item in slide["elements"]:
-            if item["kind"] == "text":
+            if "paragraphs" in item["payload"]:
                 for paragraph in item["payload"]["paragraphs"]:
                     text = "".join(run["text"] for run in paragraph["runs"]).strip()
                     if text:
@@ -179,15 +181,17 @@ def _outline(document, with_notes):
 
 
 # ------------------------------------------------------------------------------------------------- the web page
-def _parts(scene):
+def frame_parts(scene):
     return [
-        {k: c[k] for k in ("id", "bounds", "transform", "style", "reveal") if k in c}
+        {k: c[k] for k in ("id", "bounds", "transform", "style", "reveal", "geometry") if k in c}
         for c in scene["commands"]
     ]
 
 
-def _segments(document, slide_id, timeline):
+def _segments(document, slide_id, timeline, budget=None):
     """What happens on arrival and after each click, sampled so the page needs no timeline engine of its own."""
+    if budget is None:
+        budget = [120000, 32 * 1024 * 1024]
     cues = sum(t.get("trigger") == "on-click" for t in timeline["tracks"])
     clicks, segments, start = [], [], 0.0
     for number in range(cues + 1):
@@ -195,10 +199,16 @@ def _segments(document, slide_id, timeline):
             clicks.append({"kind": "click", "time": start})
         end = max(start, active_until(timeline, start, clicks, False))
         count = min(SEGMENT_FRAMES, int((end - start) / STEP) + 2)
+        step = max(STEP,(end-start)/(count-1))
         frames, last = [], None
         for index in range(count):
-            when = end if index == count - 1 else start + index * STEP
-            parts = _parts(document.compile_slide(slide_id, time_seconds=when, event_history=clicks))
+            when = end if index == count - 1 else min(end, start + index * step)
+            parts = frame_parts(document.compile_slide(slide_id, time_seconds=when, event_history=clicks))
+            budget[0] -= max(1, len(parts))
+            if parts != last:
+                budget[1] -= len(json.dumps(parts, separators=(",", ":")))
+            if min(budget) < 0:
+                raise BadRequest("Animated web copy is too large. Export fewer slides or shorten the animation.")
             frames.append(None if parts == last else parts)  # null: nothing moved
             last = parts
         sounds = [
@@ -206,13 +216,14 @@ def _segments(document, slide_id, timeline):
             for _, sound, at in sound_cues(timeline, end, clicks, False)
             if at >= start - 1e-9 and (number == 0 or at >= clicks[-1]["time"] - 1e-9)
         ]
-        segments.append({"frames": frames, "sounds": sounds})
+        segments.append({"frames": frames, "sounds": sounds, "step": step})
         start = end + STEP
     return segments
 
 
 def show_data(document):
     slides, images, sounds = [], set(), set()
+    budget = [120000, 32 * 1024 * 1024]
     order = [s["id"] for s in document.query_slides(limit=None)]
     music = document.music
     if music:
@@ -220,10 +231,10 @@ def show_data(document):
     for slide_id in order:
         slide = document.slide_details(slide_id, include_elements=False)
         scene = document.compile_slide(slide_id, authored=True)
-        segments = _segments(document, slide_id, slide["timeline"])
+        segments = _segments(document, slide_id, slide["timeline"], budget)
         for command in scene["commands"]:
             asset = command["payload"].get("asset_id")
-            if command["kind"] == "image" and asset:
+            if command["kind"] in {"image", "sdrw"} and asset:
                 images.add(asset)
             command.pop("name", None)
         arrive = slide["transition"].get("sound")
@@ -241,7 +252,7 @@ def show_data(document):
         )
     assets = {}
     for asset in sorted(images):
-        mime, raw = document.raster_asset(asset)
+        mime, raw = document.visual_asset(asset)
         assets[asset] = f"data:{mime};base64,{b64encode(raw).decode('ascii')}"
     for asset in sorted(sounds):
         mime, raw = document.audio_asset(asset)

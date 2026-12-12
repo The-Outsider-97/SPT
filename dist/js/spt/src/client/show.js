@@ -125,7 +125,7 @@ function paint(frame) {
 }
 function schedule() {
     window.clearTimeout(timer);
-    timer = window.setTimeout(poll, state?.moving ? 40 : 350);
+    timer = window.setTimeout(poll, state?.moving ? 16 : 350);
 }
 async function poll() {
     const current = epoch;

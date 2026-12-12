@@ -1,0 +1,191 @@
+# Implementation and verification
+
+12 December 2026 · [Authoring guide](AUTHORING.md) · [Example presentation](../examples/authoring-motion.spt) · [Companion SLAI pull request](https://github.com/The-Outsider-97/SLAI/pull/127)
+
+## Baseline and integration
+
+SPT `main` at [c1db651](https://github.com/The-Outsider-97/SPT/commit/c1db651b06e5f2c8f69c37deabaeb8226b6b568b486d0ac5bcfb4c28a8dc1a23) already had object editing, picture cropping, grouped operations, effects, motion paths, shared presenter and audience state, and an HTML player. The server held a deck in memory until a manual download. Text editing was limited to standalone text. The existing editor imported newer presentation and shared-client modules absent from SLAI's maintained branch.
+
+The companion work starts at [a6b31a6 on SLAI-v.2.5](https://github.com/The-Outsider-97/SLAI/commit/a6b31a613e05f4c37c5ee5253101f3f0a5d651db). The matching local implementations of the required format and shared client modules supplied the integration baseline. The changes preserve the public `src.utils.spt` facade. The separate SPT checkout supplies the new editor in `applications/spt`. SLAI keeps its original editor folder. The [format specification](https://github.com/The-Outsider-97/SLAI/blob/30066b0aeba0e07c914e640b271a2b1989e0ba6b/src/utils/presentation_formats/README.md) includes the schema, interpolation rules and example API calls.
+
+## Responsibilities and guarantees
+
+| Area | Implementation |
+| --- | --- |
+| Shape labels | The stage places a temporary editor inside the selected shape's transform. Commit uses the existing text operation on native paragraphs and runs. The shared scene renderer handles text fit, clipping, wrapping, alignment and animated typography. |
+| Drop and reuse | The client transforms drag coordinates into slide space. The server validates source bytes, creates thumbnails and deduplicates by SHA-256. A batch publishes the files and referencing objects in one undoable operation. Each deck contains its own media. Removing an unused library record cannot remove a deck asset. |
+| Drawing fidelity | The SDRW reader validates the original archive. Its exporter produces vector geometry with slide-axis conversion and an inset for stroke widths. Eligible single-component drawings expose a normalized outline for editing. The source remains intact. |
+| Save and recovery | The local server journals committed revisions in SQLite and stores preferences separately. A single writer captures a snapshot under the editor lock and serializes and checks it outside that lock. The server checks session and revision on re-entry. Authorized file replacement uses a same-directory temporary file, synchronization, a last digest check and atomic replacement. |
+| Animation | Timeline authoring writes native tracks. Preview, live playback and HTML sampling call the same scene compiler. The offline player applies timestamped command updates. Absolute, with-previous, after-previous and click-based timing remain in one scheduler. |
+| Compatibility | The existing 1.0 package gains required feature flags for shape text, verified visual media, vertex geometry, advanced paths and keyframe styles. The reader checks the declaration against the content. The legacy fixture round-tripped in the tested environment. |
+| Build | The shared build copies both HTML entry points, includes shared shell sources in the SPT build record and normalizes line endings for hash comparisons. The generated client was rebuilt and the startup drift check returned an empty list. |
+
+### Resource and trust boundaries
+
+- Uploads accepts up to 32 files per drop, 32 MiB per file, 4 MiB for static SVG, and 128 MiB of distinct source bytes per insertion. The local catalog is limited to 5,000 items and 2 GiB of source bytes. Thumbnails load lazily in pages of 48.
+- Raster imports decode each frame and limit dimensions, decoded pixels and frame count. SVG is restricted to inert vector elements and attributes. Scripts, external references, stylesheets and entity declarations are rejected. SDRW is decoded by SLAI's native format subsystem. Previews never execute imported scripts.
+- Recovery keeps up to ten sessions, each with a manual version and the configured automatic history. The SQLite database is local and unencrypted. Each checkpoint stores the entire portable presentation, so large decks can consume significant disk space. [SQLite's atomic commit design](https://www.sqlite.org/atomiccommit.html) describes journal recovery.
+- In-place saving requires an explicit filename and `--autosave-file`. New, opened-through-browser and recovered decks use a separate recovery copy. The external-file digest check detects a change before replacement. It cannot provide an operating-system-wide lock against unrelated writers racing the final replacement. A process failure before the first completed checkpoint can lose recent work.
+- Paths accept up to 50 points after the start. Geometry has at most 64 vertices and 128 outline keys per track. Matching IDs and handle topology are required. Chord subdivision and intermediate samples bound crossing checks. They cannot prove that every mathematically possible curve intersection is absent.
+- Editor preview requests at most 1,800 frames and reduces sampling density for crowded slides. HTML samples at 30 Hz by default with a cap of 1,800 samples per segment and an overall frame budget. A large export can be rejected. Reduced motion resolves triggered final values. Playback speed and smoothness still depend on the machine, browser and local server.
+
+## Test evidence
+
+Windows, Python 3.12.10, Pillow 11.1.0, jsonschema 4.23.0, Node 24.19.0, TypeScript 5.9.3, Node Playwright 1.64.1 and headless Chrome 158. The runs below overlap. Do not add their totals.
+
+| Scope | Observed result |
+| --- | --- |
+| Initial local presentation regression suite | 132 passed, 6 skipped, 1 failed. The proofreading integration needed the optional SLAI Writer modules. With the actual modules available the baseline passed 133 with 6 skips. |
+| Companion with the earlier editor from SLAI | 84 passed, 3 skipped. |
+| Paired repositories with their committed presentation, app and shared-tool suites | 188 passed, 14 skipped. Three Python browser tests lacked Python Playwright and eleven desktop tests require POSIX. |
+| Expanded local suite, including the additional presentation regressions and Writer proofing integration | 289 passed, 17 skipped. Four Python browser tests lacked Python Playwright, two required python-pptx, eleven required POSIX. The duplicate-ZIP-member rejection test emitted one expected warning. These additional local suites and Writer files are outside this change. |
+| Dedicated SDRW curves, DXF/SVG annotations and migration | 75 passed. |
+| Earlier broader run with all spatial-format tests | 957 passed, 25 skipped, 16 failed. Eleven failures involved missing Trimesh and five missing Shapely. The existing Python 3.13 environment could not launch here. Package downloads were unavailable. |
+| Full SLAI collection | Interrupted by two import errors in `tests/test_splanner.py` and `tests/test_vqc_trainer.py`. The missing modules were `applications.splanner.app` and `train_vqc`. No changes were made to those subsystems. |
+| SPT and shared TypeScript checks, build and launch | Passed. The command-line launcher opened the example and returned HTTP 200 for the editor and authenticated deck request. |
+| Node Playwright with Chrome | Passed authoring, motion, drop, restart, live two-window playback and standalone HTML workflows. |
+| SLAI GitHub Actions | Three workflows reported failure on companion commit `30066b0`. The 17 jobs exposed no executed steps. Sampled job logs were unavailable. The local results do not establish a passing remote build. |
+
+The browser check exercises Unicode entry, commit and cancellation, zoomed single and multi-file drops, an invalid image, undo, search and list view, deduplication, download, later-session reuse, and recovery after restarting the server. It edits rotation, color and vertices, scrubs the midpoint, moves, duplicates and deletes keys, and drags a cubic path handle. It compares presenter and audience output at the final state, checks speaker notes stay private, blanks the audience display and plays the exported HTML offline. File drops use a browser DataTransfer populated with real file bytes. A separate process exits during an uncommitted database write in the recovery test.
+
+The example contains nine simultaneous tracks, editable shape text, embedded SVG and native SDRW and a separate smooth path. Its compressed source file has SHA-256 `cf52e499240a6a721a4ccbceadc2f7126a3701134969df0842e319ad8a6e9f54`. The binary retrieved from GitHub matched the tested copy.
+
+### Reproduce
+
+Run from the paired SLAI root with the testing dependencies installed. The browser test requires Chrome and a resolvable Node `playwright` package. Set `SPT_BROWSER` to an installed Playwright channel if needed.
+
+```powershell
+Push-Location applications/spt
+npm.cmd run typecheck
+npm.cmd run build
+Pop-Location
+tsc -p applications/tools/tsconfig.json
+python -m pytest -q tests/presentation_formats applications/tools/tests applications/spt/tests -rs
+python -m pytest -q tests/spatial_formats/test_sdrw_curves.py tests/spatial_formats/test_sdrw_dxf_svg_annotations.py tests/spatial_formats/test_sdrw_v02_model_migration.py
+python -m applications.spt.tests.browser
+python -m applications.spt.tests.benchmark
+```
+
+### Measurements
+
+The identical motion workload used 60 shapes, 180 tracks, six legs per shape and 180 timestamps over three seconds. Each trial timed only native scene compilation. The baseline used the matching pre-change local format modules required by SPT. A fresh copy of the older SLAI branch alone could not run this workload.
+
+| Workload | Observed result |
+| --- | --- |
+| Initial compiler, ms per scene | 1.820, 1.818, 1.782. Median 1.818. |
+| Updated compiler, ms per scene | 1.584, 1.600, 1.562. Median 1.584. |
+| Nine-property example, ms per scene | 0.588, 0.591, 0.577. Median 0.588. |
+| Register 500 distinct small SVG assets locally | 2.148 seconds total. |
+| Read 500 catalog records | Median 2.697 ms over ten listings. |
+| Single-object editor preview in Chrome at 1540 × 1000 | 121 observed transform changes over 2.005 seconds, including the first state. |
+
+The browser sample counts changed transforms at animation callbacks. It does not measure physical display refresh or guarantee 60 FPS for complex scenes, live presentations or exported HTML. Compiler timing excludes network transfer, layout and painting. Absolute times vary with machine load.
+
+## Export and verification limits
+
+- Native SPT retains editable content. Static SVG approximates text layout. PowerPoint receives text, supported shapes and custom outlines, plus SVG for drawings in compatible viewers. WebP and BMP use a PNG representation. Native animation, audio and SDRW editing do not transfer to PowerPoint.
+- PowerPoint checks inspected ZIP members, relationships, XML, text and custom geometry. Desktop PowerPoint was not used. PDF and picture exports use the browser's static drawing path. No new visual comparison was performed in Acrobat or PowerPoint.
+- Rendering was exercised in Chrome on Windows. Device font availability affects metrics and continuous weight support. The tests do not establish visual equivalence across all browsers and platforms.
+- The asset catalog and recovery journal are local to the selected data directory. No cross-device synchronization is provided.
+
+## Changed files
+
+Paths below are relative to each repository. The generated `dist` files are included so the application can run without a TypeScript toolchain. No files were removed.
+
+### SPT
+
+**Added**
+
+- `dist/js/spt/src/client/recovery.js`
+- `dist/js/spt/src/client/timeline.js`
+- `dist/js/spt/src/client/uploads.js`
+- `dist/js/spt/src/client/vertices.js`
+- `docs/AUTHORING.md`
+- `docs/VERIFICATION.md`
+- `examples/authoring-motion.spt`
+- `examples/courtyard.svg`
+- `examples/pavilion.sdrw`
+- `src/client/recovery.ts`
+- `src/client/timeline.ts`
+- `src/client/uploads.ts`
+- `src/client/vertices.ts`
+- `tests/benchmark.py`
+- `tests/browser.cjs`
+- `tests/browser.py`
+- `tests/test_workspace.py`
+- `workspace.py`
+
+**Modified**
+
+- `README.md`
+- `__main__.py`
+- `assistant.py`
+- `dist/build.json`
+- `dist/index.html`
+- `dist/js/spt/src/client/main.js`
+- `dist/js/spt/src/client/motion.js`
+- `dist/js/spt/src/client/path.js`
+- `dist/js/spt/src/client/player.js`
+- `dist/js/spt/src/client/scene.js`
+- `dist/js/spt/src/client/share.js`
+- `dist/js/spt/src/client/show.js`
+- `dist/js/spt/src/client/stage.js`
+- `dist/styles.css`
+- `server.py`
+- `share.py`
+- `src/client/index.html`
+- `src/client/main.ts`
+- `src/client/motion.ts`
+- `src/client/path.ts`
+- `src/client/player.ts`
+- `src/client/scene.ts`
+- `src/client/share.ts`
+- `src/client/show.ts`
+- `src/client/stage.ts`
+- `src/client/styles.css`
+- `src/client/types.ts`
+
+### SLAI
+
+**Added**
+
+- `applications/tools/web/shell.css`
+- `applications/tools/web/shell/shell.ts`
+- `src/utils/presentation_formats/spt_clipboard.py`
+- `src/utils/presentation_formats/spt_effects.py`
+- `src/utils/presentation_formats/spt_groups.py`
+- `src/utils/presentation_formats/spt_interpolation.py`
+- `src/utils/presentation_formats/spt_margins.py`
+- `src/utils/presentation_formats/spt_motion.py`
+- `src/utils/presentation_formats/spt_paths.py`
+- `src/utils/presentation_formats/spt_pptx.py`
+- `src/utils/presentation_formats/spt_sound.py`
+- `src/utils/presentation_formats/spt_turn.py`
+- `src/utils/presentation_formats/spt_visual.py`
+- `tests/presentation_formats/test_spt_advanced.py`
+
+**Modified**
+
+- `applications/tools/build/build-static.mjs`
+- `applications/tools/build/record-build.mjs`
+- `applications/tools/startup.py`
+- `applications/tools/tsconfig.json`
+- `applications/tools/web/src/api.ts`
+- `applications/tools/web/src/ui.ts`
+- `applications/tools/web/startup/loader.css`
+- `src/utils/presentation_formats/README.md`
+- `src/utils/presentation_formats/schemas/spt_1_0.json`
+- `src/utils/presentation_formats/spt_animations.py`
+- `src/utils/presentation_formats/spt_container.py`
+- `src/utils/presentation_formats/spt_document.py`
+- `src/utils/presentation_formats/spt_elements.py`
+- `src/utils/presentation_formats/spt_embeds.py`
+- `src/utils/presentation_formats/spt_interchange.py`
+- `src/utils/presentation_formats/spt_operations.py`
+- `src/utils/presentation_formats/spt_playback.py`
+- `src/utils/presentation_formats/spt_rendering.py`
+- `src/utils/presentation_formats/spt_styles.py`
+- `src/utils/presentation_formats/spt_timeline.py`
+- `src/utils/presentation_formats/spt_transitions.py`
+- `src/utils/presentation_formats/spt_validation.py`
+- `src/utils/presentation_formats/utils/spt_helpers.py`

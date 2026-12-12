@@ -1,3 +1,6 @@
+import { timeline } from "./timeline.js";
+import { recovery } from "./recovery.js";
+import { uploads, accept } from "./uploads.js";
 /** SPT editor. The deck lives in the local Python process; this page shows it and sends edits as native SPT operations.
  *  A change applies as soon as a field is left (as in SLAI Writer's ribbon), and every request runs in order on one queue. */
 import { ApiError, DEFAULT_APPEARANCE, appearanceControls, applyAppearance, confirmDialog, createClient, h, labelled, mountIcons, normaliseAppearance, openDialog, openMenu, promptDialog, queryString, ribbonTabs, saveBlob, sidePanel, themeToggle, } from "./kit.js";
@@ -8,7 +11,7 @@ import { canGroup, canUngroup, readGroups } from "./groups.js";
 import { marginLines } from "./margins.js";
 import { motion } from "./motion.js";
 import { motionPath } from "./path.js";
-import { display, notesOf, textOf } from "./scene.js";
+import { display, notesOf, textOf, styleText } from "./scene.js";
 import { sharing } from "./share.js";
 import { slideList } from "./slidelist.js";
 import { snapLines } from "./snap.js";
@@ -30,7 +33,7 @@ let navigating = false;
 let saved = sessionStorage.getItem("spt-saved") || "";
 const version = () => ({ generation: model.generation, revision: model.revision });
 const signature = () => model.generation + "/" + model.revision;
-const dirty = () => Boolean(model) && (drafts.size > 0 || pending > 0 || saved !== signature());
+const dirty = () => Boolean(model) && (Boolean(inline) || drafts.size > 0 || pending > 0 || saved !== signature());
 const chosen = () => model.slide.elements.filter((o) => selection.has(o.id));
 const numeric = (id) => Number(input(id).value);
 const coord = (value) => Number(value.toFixed(3));
@@ -40,6 +43,7 @@ function message(value, error = false) {
     $("status").classList.toggle("error", error);
 }
 function markDirty() {
+    journal.paint();
     $("dirty").hidden = !(model && (drafts.size > 0 || saved !== signature()));
 }
 function markSaved() {
@@ -80,6 +84,7 @@ const listLabels = () => model.slides.map((s, i) => new Option(slideLabel(s, i),
 function render(next) {
     effects.stop();
     model = next;
+    journal.changed();
     const slide = model.slide;
     readGroups(slide);
     resetSelection([...selection].filter((id) => slide.object_ids.includes(id)));
@@ -113,7 +118,7 @@ function render(next) {
     if (drafts.has("linkTarget"))
         select("linkTarget").value = link;
     select("objects").replaceChildren(...slide.elements.map((o) => {
-        const description = o.kind === "text" ? textOf(o.payload).split("\n")[0] : o.accessibility.alt_text;
+        const description = o.payload.paragraphs ? textOf(o.payload).split("\n")[0] : o.accessibility.alt_text;
         return new Option((o.group ? o.groupName + " › " : "") + o.name + (description ? " · " + description.slice(0, 42) : "") + (o.locked ? " · locked" : ""), o.id);
     }));
     paintSelection();
@@ -126,7 +131,7 @@ function render(next) {
 }
 const gridStep = () => Math.min(360, Math.max(1, Math.round(numeric("gridStep") || 8)));
 function redraw() {
-    display(surface, model.scene, { selection, gridStep: input("showGrid").checked ? gridStep() : 0 });
+    display(surface, keys.open() ? keys.scene() : model.scene, { selection, gridStep: input("showGrid").checked ? gridStep() : 0 });
     guides.paint();
     canvas.handles();
 }
@@ -145,6 +150,7 @@ function paintSelection() {
     button("group").disabled = !canGroup(objects);
     button("ungroup").disabled = !canUngroup(objects);
     effects.offer();
+    keys.changed();
     button("cropImage").disabled = !crop.target();
     button("motionPath").disabled = !paths.target();
     if (!o)
@@ -157,14 +163,23 @@ function paintSelection() {
     for (const [id, key] of [["x", "x"], ["y", "y"], ["w", "width"], ["h", "height"]])
         field(id, coord(o.bounds[key]));
     field("rot", coord(((model.scene.commands.find((c) => c.id === o.id)?.transform.rotation ?? 0) % 360 + 360) % 360));
-    $("textRow").hidden = $("fontRow").hidden = o.kind !== "text";
+    $("textRow").hidden = $("fontRow").hidden = $("textOptions").hidden = !["shape", "text"].includes(o.kind);
+    $("paintRow").hidden = o.kind !== "shape";
     $("shapeRow").hidden = o.kind !== "shape";
     $("colorRow").hidden = !["text", "shape"].includes(o.kind);
-    field("objectText", o.kind === "text" ? textOf(o.payload) : "");
+    field("objectText", o.payload.paragraphs ? textOf(o.payload) : "");
     field("shape", o.payload.shape || "rectangle");
     const style = (model.scene.commands.find((c) => c.id === o.id)?.style || o.style);
     field("color", hex(o.kind === "text" ? style.color : style.fill, o.kind === "text" ? "#172c25" : "#427865"));
     field("fontSize", style.font_size || 24);
+    field("textColor", hex(style.color, "#172c25"));
+    field("stroke", hex(style.stroke, "#26394a"));
+    for (const [k, v] of Object.entries({ font_family: "Arial", font_weight: style.bold ? 700 : 400, line_spacing: 1.15,
+        paragraph_spacing: 0, letter_spacing: 0, padding: o.kind === "shape" ? 6 : 0, align: o.kind === "shape" ? "center" : "left",
+        vertical_align: o.kind === "shape" ? "middle" : "top", text_fit: "fixed", overflow_mode: "clip", stroke_width: 1, opacity: 1 }))
+        field(k, style[k] ?? v);
+    for (const k of ["italic", "underline", "strike", "wrap"])
+        check(k, style[k] ?? (k === "wrap"));
     field("linkTarget", o.action?.slide_id || "");
     field("altText", o.accessibility.alt_text || "");
 }
@@ -216,12 +231,19 @@ function draftOperations() {
             ops.push({ op: "set_text", element_id: o.id, text: input("objectText").value });
         if (drafts.has("shape"))
             updates["payload"] = { ...o.payload, shape: select("shape").value };
-        if (drafts.has("color") || drafts.has("fontSize")) {
+        const styling = ["font_family", "font_weight", "italic", "underline", "strike", "textColor", "align", "vertical_align", "padding",
+            "letter_spacing", "line_spacing", "paragraph_spacing", "wrap", "text_fit", "overflow_mode", "stroke", "stroke_width", "opacity"];
+        if (drafts.has("color") || drafts.has("fontSize") || styling.some(k => drafts.has(k))) {
             const style = { ...o.style };
             if (drafts.has("color"))
                 style[o.kind === "text" ? "color" : "fill"] = input("color").value;
             if (drafts.has("fontSize"))
                 style.font_size = numeric("fontSize");
+            for (const k of styling)
+                if (drafts.has(k)) {
+                    const el = input(k);
+                    style[k === "textColor" ? "color" : k] = el.type === "checkbox" ? el.checked : el.type === "number" ? numeric(k) : el.value;
+                }
             updates["style"] = style;
         }
         if (drafts.has("altText"))
@@ -255,16 +277,21 @@ function edit(operations = [], options = {}, ids) {
         return chain;
     const slide = model.slide.id;
     return enqueue(async () => {
-        const ops = [...typed, ...(Array.isArray(operations) ? operations : operations())];
+        const ops = keys.capture([...typed, ...(Array.isArray(operations) ? operations : operations())]);
+        if (!ops.length && !options.action)
+            return;
         const next = await api.post("/edit", { ...version(), slide, operations: ops, ...options });
         if (ids)
             resetSelection(ids);
         render(next);
-        message("Changes in memory · Save .spt to keep a copy");
+        message("Edited");
     });
 }
 /** Apply an open crop and close the path tool, before leaving the slide or sending the deck anywhere. */
 function finishTools() {
+    if (keys.open())
+        keys.hide();
+    inline?.blur();
     void crop.finish();
     paths.close();
 }
@@ -285,7 +312,7 @@ async function addObject(kind) {
     const bounds = { x: coord(canvas.width * 0.1), y: coord(canvas.height * 0.12), width: coord(canvas.width * (isText ? 0.65 : 0.26)), height: coord(canvas.height * 0.22) };
     await edit([{
             op: "insert_object", slide_id: model.slide.id, element_id: id, kind, bounds,
-            name: (isText ? "Text " : "Shape ") + (model.slide.elements.length + 1), text: "Your text", style: isText ? {} : { fill: "@accent2" },
+            name: (isText ? "Text " : "Shape ") + (model.slide.elements.length + 1), text: isText ? "Your text" : "", style: isText ? {} : { fill: "@accent2" },
         }], {}, [id]);
     if (isText && selection.has(id) && !$("formatPanel").querySelector(".full").hidden) {
         $("objectsSection").open = true;
@@ -303,14 +330,19 @@ const group = () => (canGroup(chosen()) ? edit([{ op: "group_elements", slide_id
 const ungroup = () => (canUngroup(chosen()) ? edit([{ op: "ungroup_elements", slide_id: model.slide.id, element_ids: [...selection] }]) : undefined);
 const lines = () => (input("snapLines").checked ? snapLines(model.scene.canvas, model.margins) : []);
 /* ------------------------------------------------------------------ files and the show */
-function save() {
+function save(asCopy = false, name) {
+    inline?.blur();
     void crop.finish();
     void edit();
     return enqueue(async () => {
-        const { blob, filename } = await api.download("/download", version());
-        saveBlob(blob, filename);
-        markSaved();
-        message("Downloaded " + filename);
+        const { blob, filename } = asCopy ? await api.download("/download", version()) : await api.download("/save", undefined, version());
+        const download = asCopy || !journal.destination();
+        if (download)
+            saveBlob(blob, name || filename);
+        if (!asCopy)
+            markSaved();
+        await journal.update();
+        message(download ? "Download started · " + (name || filename) : "Saved " + filename);
     });
 }
 async function replaceOK() {
@@ -322,6 +354,7 @@ function adopt(next, note) {
     crop.close();
     paths.close();
     audio.stop();
+    keys.hide();
     agents.reset();
     resetSelection();
     render(next);
@@ -348,7 +381,7 @@ function present(current) {
     });
 }
 function insertImage() {
-    const file = h("input", { type: "file", id: "imageFile", accept: "image/png,image/jpeg,image/gif" });
+    const file = h("input", { type: "file", id: "imageFile", accept });
     const alt = h("input", { type: "text", id: "imageDescription", attrs: { maxlength: 2000 } });
     openDialog({
         title: "Insert image", size: "narrow", body: [labelled("Image file", file), labelled("Alt text", alt, { hint: "Describe the picture for people who cannot see it." })],
@@ -357,11 +390,10 @@ function insertImage() {
                     if (!picked || !alt.value.trim())
                         throw Error("Choose a picture and describe it.");
                     await edit();
-                    // The picture's shape, so its frame fits it; if the browser cannot measure it, the slide's own shape is used.
-                    const size = await createImageBitmap(picked).catch(() => null);
-                    const ratio = size ? coord(size.width / size.height) : "";
-                    const next = await api.upload("/image" + queryString({ ...version(), slide: model.slide.id, alt: alt.value, ratio }), picked, picked.type);
-                    resetSelection([next.selected_object]);
+                    const entry = await api.upload("/uploads" + queryString({ name: picked.name, alt: alt.value }), picked);
+                    const next = await api.post("/uploads/insert", { ...version(), slide: model.slide.id, ids: [entry.id], alt: alt.value.trim() });
+                    assets.refresh();
+                    resetSelection(next.selected_objects);
                     render(next);
                     message("Image inserted");
                     return true;
@@ -387,7 +419,7 @@ function shortcuts() {
         ["Ctrl+C / X / V", "Copy, cut and paste objects or slides"], ["Ctrl+D", "Duplicate"], ["Ctrl+A", "Select everything on the slide"],
         ["Arrows", "Move the selection 1 pt (Shift: 10 pt), with the slide focused"], ["Delete", "Delete the selection, or the focused thumbnail"],
         ["Shift+click", "Select several objects"], ["Drag on empty slide", "Select everything inside the box"], ["Ctrl+G / Ctrl+Shift+G", "Group / ungroup"],
-        ["Double-click in a group", "Select one object of the group"], ["Alt while dragging", "Ignore the grid and snap lines"],
+        ["F2", "Edit selected text or shape"], ["Double-click in a group", "Select one object of the group"], ["Alt while dragging", "Ignore the grid and snap lines"],
         ["Drag a handle", "Resize (Shift keeps or frees the proportions, Alt ignores the grid and lines)"],
         ["Alt+Up / Down", "Move the focused slide"], ["Right-click", "Slide and object menus"]];
     openDialog({
@@ -401,6 +433,57 @@ const editor = {
     api, surface, selection, chosen, version, edit, enqueue, render, paintSelection, redraw, message, switchTo,
     select: resetSelection,
 };
+const journal = recovery(editor, adopt, replaceOK, () => drafts.size > 0 || Boolean(inline));
+const assets = uploads(editor, finishTools);
+let inline = null;
+function editText() {
+    const item = chosen()[0];
+    if (!item || item.locked || selection.size !== 1 || inline)
+        return;
+    if (keys.recording())
+        return message("Exit keyframe editing to change the words.", true);
+    if (item.kind === "text")
+        return reveal("objectsSection", "objectText");
+    if (item.kind !== "shape")
+        return;
+    const object = surface.querySelector('[data-object="' + CSS.escape(item.id) + '"]');
+    if (!object)
+        return;
+    const layer = document.createElementNS("http://www.w3.org/2000/svg", "foreignObject");
+    const area = document.createElement("textarea"), old = textOf(item.payload);
+    const style = model.scene.commands.find(c => c.id === item.id).style;
+    inline = area;
+    area.id = "inlineText";
+    area.setAttribute("aria-label", "Edit shape text");
+    area.value = old;
+    styleText(area, { ...style, font_size: style.font_size || 24, align: style.align || "center", color: "#172c25" });
+    area.style.padding = (style.padding ?? 6) + "px";
+    layer.setAttribute("width", String(Math.max(32, item.bounds.width)));
+    layer.setAttribute("height", String(Math.max(32, item.bounds.height)));
+    layer.append(area);
+    object.append(layer);
+    area.onpointerdown = e => e.stopPropagation();
+    area.oncontextmenu = e => e.stopPropagation();
+    area.oninput = () => journal.paint();
+    let cancel = false;
+    area.onkeydown = e => {
+        if (e.key === "Escape" && !e.isComposing) {
+            e.preventDefault();
+            cancel = true;
+            area.blur();
+            surface.focus();
+        }
+    };
+    area.onblur = () => {
+        inline = null;
+        layer.remove();
+        if (!cancel && area.value !== old)
+            void edit([{ op: "set_text", element_id: item.id, text: area.value }]);
+        journal.paint();
+    };
+    area.focus();
+    area.select();
+}
 const copies = clipboard(editor);
 const slides = slideList(editor, $("slideList"), copies);
 const audio = sounds(editor);
@@ -421,11 +504,16 @@ const paths = motionPath(editor, {
         $("pathSection").scrollIntoView({ block: "start" });
     },
 });
+const keys = timeline(editor, finishTools, () => effects.stop(), lines, () => canvas.handles());
 function cropPicture() {
+    if (keys.open())
+        keys.hide();
     paths.close();
     return crop.open();
 }
 async function editPath() {
+    if (keys.open())
+        keys.hide();
     await crop.finish();
     await paths.open();
 }
@@ -434,9 +522,10 @@ const canvas = stage(editor, {
     snap: () => input("snap").checked,
     gridStep,
     settle: () => effects.stop(),
-    editText: () => reveal("objectsSection", "objectText"),
+    editText,
     addEffectTo: () => reveal("animations", "effect"),
-    overlay: () => crop.paint() || paths.paint(),
+    overlay: () => crop.paint() || paths.paint() || keys.paint(),
+    activeScene: () => keys.scene(),
     cropPicture: () => void cropPicture(),
     editPath: () => void editPath(),
     lines,
@@ -497,6 +586,14 @@ on("menu", () => openMenu($("menu"), [
     { label: "New", icon: "plus", run: () => void newDeck() },
     { label: "Open", icon: "folder-open", run: () => input("fileOpen").click() },
     { label: "Save .spt", icon: "download", run: () => void save() },
+    { label: "Save As…", icon: "save", run: async () => {
+            const name = await promptDialog({ title: "Save As", label: "Filename", value: model.title, maxLength: 96, confirmLabel: "Download" });
+            if (name)
+                void save(true, name.replace(/[\\/:*?"<>|]+/g, "_").replace(/\.spt$/i, "") + ".spt");
+        } },
+    { label: "Download", icon: "download", run: () => void save(true) },
+    { label: "Autosave", icon: "settings", run: journal.settings },
+    { label: "Recover presentation", icon: "history", run: () => void journal.browse() },
     { label: "Share…", icon: "upload", run: () => { finishTools(); void shares.open(); } },
     { label: "Print…", icon: "file", run: () => { finishTools(); void shares.print(); } },
     "separator",
@@ -568,6 +665,11 @@ window.addEventListener("keydown", (e) => {
         return;
     }
     const onSlide = target === surface || target === document.body;
+    if (onSlide && e.key === "F2") {
+        e.preventDefault();
+        editText();
+        return;
+    }
     if (mod && onSlide) {
         const run = {
             c: () => copies.copyObjects(), x: () => (chosen().some((o) => o.locked) ? undefined : copies.copyObjects(true)),
@@ -613,6 +715,7 @@ async function start() {
     theme.paint();
     mountIcons(document, config.pictures);
     render(await api.get("/document", { slide: sessionStorage.getItem("spt-slide") }));
+    journal.start(config.save);
     if (!saved.startsWith(model.generation + "/"))
         markSaved();
     message(dirty() ? "Changes in memory · Save .spt to keep a copy" : "Ready");

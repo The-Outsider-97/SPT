@@ -70,6 +70,7 @@
         <div class="ribbon-group">
           <div class="ribbon-controls">
             <button class="rbtn" type="button" id="cropImage" data-glyph="cut">Crop</button>
+            <button class="rbtn" type="button" id="openTimeline" data-glyph="play">Motion</button>
             <button class="rbtn" type="button" id="motionPath" data-glyph="chevron-right">Motion path</button>
           </div>
           <span class="ribbon-label">Object</span>
@@ -206,11 +207,76 @@
         </div>
       </aside>
 
+      <aside class="eside left" id="uploadsPanel" aria-label="Uploads" hidden>
+        <div class="full">
+          <div class="panel-head"><h2 class="ptitle">Uploads</h2><button id="uploadsClose" class="ri" data-glyph="chevron-left" aria-label="Close uploads"></button></div>
+          <div class="rbody">
+            <input id="assetFiles" type="file" multiple hidden accept=".jpg,.jpeg,.png,.gif,.webp,.bmp,.svg,.sdrw">
+            <button type="button" class="btn primary" id="assetPick">Upload files</button>
+            <small>Drop files here to keep them locally. Drag a thumbnail onto your slide or click to insert.</small>
+            <input type="search" placeholder="Search uploads" aria-label="Search uploads" id="assetSearch">
+            <div class="field-row">
+              <select id="assetType" aria-label="Filter uploads"><option value="">All files</option><option value="image">Images</option><option value="drawing">SDRW</option></select>
+              <select id="assetSort" aria-label="Sort uploads"><option value="date">Newest</option><option value="used">Recent use</option><option value="name">Name</option><option value="type">Type</option></select>
+            </div>
+            <button id="assetView" class="btn small ghost">List view</button>
+            <small id="assetInfo" role="status"></small><div id="assetList"></div>
+          </div>
+        </div>
+      </aside>
+
       <main class="app-work" aria-label="Slide editor">
         <div id="modeBar" class="mode-bar" role="status" hidden></div>
         <div class="canvas-wrap">
           <svg id="canvas" class="paper" role="group" aria-label="Slide canvas" tabindex="0"></svg>
         </div>
+        <section id="timeline" class="motion-panel" aria-label="Keyframe timeline" hidden>
+          <div class="row time-tools">
+            <strong>Motion</strong>
+            <button id="timePlay" aria-label="Play timeline">Play</button><button id="timePause">Pause</button>
+            <button id="timeStop">Stop</button><button id="timeRestart">Restart</button>
+            <label>Time <input type="number" id="timeValue" min="0" step=".01" value="0"> s</label>
+            <label>Zoom <input type="range" id="timeZoom" min="1" max="8" value="1"></label>
+            <button id="timeClose" class="push">Close</button>
+          </div>
+          <div class="row">
+            <label class="record"><input type="checkbox" id="timeRecord"> Edit keyframes</label>
+            <select id="timeProp" aria-label="Property"></select>
+            <label>Value <input id="timeKey" type="text"></label><input id="timeColor" type="color" aria-label="Key color" hidden>
+            <button id="timeAdd">Set key</button><button id="timeDuplicate">Duplicate</button><button id="timeDelete">Delete key</button>
+            <label>Move to (s)<input type="number" id="timeNew" min="0" step="0.01"></label><button id="timeMove">Move key</button>
+            <button id="timeSingle">Play track</button><button id="vertices">Vertices</button>
+          </div>
+          <details id="timeSettings"><summary>Timing, easing and anchors</summary>
+            <div class="row">
+              <label>Duration <input type="number" id="timeDuration" step=".05" min=".05" max="86400" value="3"></label>
+              <label>Delay <input type="number" id="timeDelay" min="0" step=".05" value="0"></label>
+              <select id="timeTrigger" aria-label="Trigger"><option value="absolute">Absolute</option><option value="on-click">On click</option><option value="with-previous">With previous</option><option value="after-previous">After previous</option></select>
+              <label>Repeat <input type="number" id="timeRepeat" min="1" max="1000" value="1"></label>
+              <select id="timeEase" aria-label="Segment easing"></select>
+              <label>Colors <select id="timeSpace"><option value="oklab">Oklab</option><option value="rgb">RGB</option></select></label>
+              <label>Turn <select id="timeDirection"><option value="direct">As entered</option><option value="shortest">Shortest</option><option value="cw">Clockwise</option><option value="ccw">Counterclockwise</option></select></label>
+              <label><input type="checkbox" id="timeRelative"> Relative X, Y or rotation</label>
+              <label><input type="checkbox" id="timeLock" checked> Lock scale</label>
+              <label><input type="checkbox" id="timeFade"> Crossfade fonts</label>
+              <label>Pivot X <input type="number" id="timePX" value=".5" step=".05"></label>
+              <label>Y <input type="number" id="timePY" value=".5" step=".05"></label>
+              <button id="timeApply">Apply timing</button>
+            </div>
+            <div class="row" id="customEase" hidden><label>Cubic handles <input id="curveCoords" value="0.25,0.1,0.25,1"></label>
+              <svg id="easeGraph" width="160" height="90" viewBox="0 -30 100 160" aria-label="Drag the easing handles"></svg>
+            </div>
+          </details>
+          <div id="vertexControls" class="row" hidden>
+            <label>X <input type="number" id="vertexX" step=".001"></label><label>Y <input type="number" id="vertexY" step=".001"></label>
+            <button id="vertexMove">Move</button><button id="vertexAdd">Split edge</button><button id="vertexRemove">Remove vertex</button>
+            <button id="vertexCurve">Curve handle</button><button id="vertexDone">Done</button>
+          </div>
+          <div class="time-scroll"><div id="timeWidth"><input type="range" id="scrub" min="0" max="3" step=".001" value="0" aria-label="Playhead">
+            <div id="timeRows"></div><div id="playhead"></div>
+          </div></div>
+          <small id="timeHint">Select an object, choose a property and set a key.</small>
+        </section>
         <details class="notes">
           <summary>Speaker notes</summary>
           <textarea id="notes" data-edit rows="3" aria-label="Private presenter notes" placeholder="Private presenter notes"></textarea>
@@ -242,7 +308,14 @@
                 <option value="after-previous">After previous</option><option value="absolute">On entry</option>
               </select></label>
               <label class="field">Delay (s)<input id="pathDelay" type="number" min="0" max="86400" step=".05" value="0"></label>
-              <label class="field">Route<select id="pathShape"><option value="straight">Straight between points</option><option value="curve">Smooth curve through the points</option></select></label>
+              <label class="field">Route<select id="pathShape"><option value="straight">Straight between points</option><option value="curve">Classic curve</option>
+                <option value="smooth">Smooth interpolating spline</option><option value="quadratic">Quadratic Bézier</option>
+                <option value="cubic">Cubic Bézier</option><option value="circle">Circular arc</option>
+                <option value="ellipse">Elliptical arc</option><option value="freehand">Freehand</option></select></label>
+              <label class="switch"><input id="pathConstant" type="checkbox"> Constant distance per leg before easing</label>
+              <label class="switch"><input id="pathReverse" type="checkbox"> Reverse path</label>
+              <label class="field" id="pathSmoothingRow" hidden>Freehand smoothing<input id="pathSmoothing" type="range" min="4" max="60" value="18"></label>
+              <label class="field" id="pathCustomRow" hidden>Cubic easing (x1,y1,x2,y2)<input id="pathCustom" value="0.25,0.1,0.25,1"></label>
               <label class="field">Movement on every leg<select id="pathEasing"></select></label>
               <label class="field">Turning<select id="pathOrient">
                 <option value="keep">Keep the object's angle</option><option value="follow">Turn to follow the route</option><option value="set">Set an angle at each point</option>
@@ -286,6 +359,38 @@
                   <label class="field" id="colorRow">Color<input id="color" data-edit type="color"></label>
                 </div>
                 <label class="field" id="fontRow">Text size (pt)<input id="fontSize" data-edit type="number" step="any" min="1" max="1000"></label>
+                <details id="textOptions">
+                  <summary>Text formatting</summary>
+                  <div class="rbody">
+                    <label class="field">Font family<input id="font_family" maxlength="80" data-edit list="families"></label>
+                    <datalist id="families"><option>Arial</option><option>Georgia</option><option>Verdana</option><option>Calibri</option><option>Courier New</option><option>Segoe UI</option><option>Times New Roman</option></datalist>
+                    <div class="field-row">
+                      <label class="field">Weight<input type="number" min="1" max="1000" id="font_weight" data-edit></label>
+                      <label class="field">Text color<input type="color" id="textColor" data-edit></label>
+                    </div>
+                    <div class="row">
+                      <label><input id="italic" type="checkbox" data-edit> Italic</label>
+                      <label><input id="underline" type="checkbox" data-edit> Underline</label>
+                      <label><input id="strike" type="checkbox" data-edit> Strike</label>
+                    </div>
+                    <div class="field-row">
+                      <label class="field">Align<select id="align" data-edit><option>left</option><option>center</option><option>right</option><option>justify</option></select></label>
+                      <label class="field">Vertical<select id="vertical_align" data-edit><option>top</option><option>middle</option><option>bottom</option></select></label>
+                      <label class="field">Line height<input id="line_spacing" type="number" min=".1" max="10" step=".05" data-edit></label>
+                      <label class="field">Paragraph gap<input id="paragraph_spacing" type="number" min="0" max="1000" step="any" data-edit></label>
+                      <label class="field">Letter spacing<input id="letter_spacing" type="number" min="-100" max="500" step="any" data-edit></label>
+                      <label class="field">Padding<input id="padding" type="number" min="0" max="2000" step="any" data-edit></label>
+                      <label class="field">Resize<select id="text_fit" data-edit><option value="fixed">Keep size</option><option value="scale">Scale</option><option value="auto">Auto fit</option></select></label>
+                      <label class="field">Overflow<select id="overflow_mode" data-edit><option>clip</option><option>visible</option><option>scroll</option></select></label>
+                    </div>
+                    <label><input id="wrap" type="checkbox" data-edit> Wrap text</label>
+                  </div>
+                </details>
+                <div class="field-row" id="paintRow">
+                  <label class="field">Stroke<input type="color" id="stroke" data-edit></label>
+                  <label class="field">Stroke width<input type="number" min="0" max="1000" step="any" id="stroke_width" data-edit></label>
+                </div>
+                <label class="field">Opacity<input type="number" min="0" max="1" step=".05" id="opacity" data-edit></label>
                 <div class="row" id="cropRow"><button class="btn small" type="button" id="cropImageField">Crop picture</button></div>
                 <div class="row"><button class="btn small" type="button" id="motionPathField">Motion path…</button></div>
                 <label class="field">Alt text<input id="altText" data-edit type="text"></label>
@@ -307,6 +412,7 @@
           <details class="rsec" id="animations">
             <summary data-glyph="play" data-ico="r-illustrations">Animation sequence</summary>
             <div class="rbody">
+              <button class="btn small" id="timelineField" type="button">Keyframe timeline</button>
               <ol id="tracks"></ol>
               <button class="btn small" type="button" id="previewEffects">Preview effects</button>
               <form id="animationForm" class="rbody">
@@ -337,6 +443,8 @@
     </div>
 
     <footer class="app-status">
+      <button type="button" id="uploads" aria-controls="uploadsPanel" aria-expanded="false" class="btn small ghost" data-glyph="upload">Uploads</button>
+      <button type="button" id="saveState" aria-live="polite">Ready</button>
       <div class="stats"><span id="position"></span><span id="sizeLabel"></span><span id="status" role="status" aria-live="polite"></span></div>
       <button class="sbtn" type="button" id="presentEye" data-glyph="eye" data-ico="eye" aria-label="Preview from this slide" title="Preview from this slide"></button>
       <button class="sbtn" type="button" id="zoomFit" data-glyph="layout" data-ico="zoom-width" aria-label="Fit slide to window" title="Fit"></button>

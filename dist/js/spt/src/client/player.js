@@ -67,12 +67,14 @@ function run(outgoing) {
         sound(entry.sound.asset_id, entry.sound.volume, 0);
     for (const cue of segment.sounds)
         sound(cue.asset, cue.volume, cue.at);
-    const moving = outgoing && entry.kind !== "cut" ? entry.duration : 0;
-    const length = Math.max(moving, (segment.frames.length - 1) * deck.step);
+    const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const step = segment.step || deck.step;
+    const moving = !reduce && outgoing && entry.kind !== "cut" ? entry.duration : 0;
+    const length = Math.max(moving, reduce ? 0 : (segment.frames.length - 1) * step);
     const began = performance.now();
     let last = -1;
     const tick = (now) => {
-        const seconds = (now - began) / 1000, index = Math.floor(seconds / deck.step);
+        const seconds = (now - began) / 1000, index = reduce ? segment.frames.length - 1 : Math.floor(seconds / step);
         if (index !== last || seconds < moving) {
             paint(sceneAt(of, part, index), seconds < moving ? outgoing : undefined, moving ? seconds / moving : 1);
             last = index;
@@ -82,7 +84,7 @@ function run(outgoing) {
         else
             paint(settled(of, part));
     };
-    paint(sceneAt(of, part, 0), outgoing, moving ? 0 : 1);
+    paint(sceneAt(of, part, reduce ? segment.frames.length - 1 : 0), outgoing, moving ? 0 : 1);
     animation = requestAnimationFrame(tick);
     $("where").textContent = `${page + 1} / ${deck.slides.length}`;
 }

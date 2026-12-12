@@ -12,7 +12,7 @@ const dataURL = (blob) => new Promise((resolve, reject) => {
 /** One slide as a PNG or JPEG. The drawing is turned into a stand-alone SVG, so its pictures travel inside it. */
 async function picture(scene, type, assets) {
     for (const command of scene.commands) {
-        const id = command.kind === "image" ? command.payload.asset_id : "";
+        const id = ["image", "sdrw"].includes(command.kind) ? command.payload.asset_id : "";
         if (id && !assets.has(id)) {
             const response = await fetch("/api/images/" + id, { credentials: "same-origin" });
             if (!response.ok)

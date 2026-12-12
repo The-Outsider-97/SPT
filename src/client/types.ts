@@ -7,10 +7,12 @@ export interface Sound { asset_id: string; volume: number }
 export interface Music extends Sound { loop: boolean }
 /** The recipe a motion path is sampled from, when it is more than straight legs at one easing (see spt_motion.py). */
 export interface Motion {
-  points: { x: number; y: number; duration: number; easing: string; wait: number; turn?: number }[];
-  shape: string; orient: string; face: number; back: boolean; repeat: number;
+  points: { x: number; y: number; duration: number; easing: string; wait: number; turn?: number; handles?:number[]; curve?:number[]; sharp?:boolean }[];
+  constant?:boolean; reverse?:boolean; shape: string; orient: string; face: number; back: boolean; repeat: number;
 }
-export interface Track { sound?: Sound; motion?: Motion; repeat?: number; easing?: string; id: string; target_id: string; property: string; effect?: string; order?: number; trigger?: string; duration?: number; delay?: number; keyframes?: { offset: number; value: unknown }[] }
+export interface Key { offset: number; value: any; easing?: string; curve?: number[] }
+export interface Track {
+  pivot?: number[]; relative?: boolean; crossfade?: boolean; space?: string; direction?: string; curve?: number[]; sound?: Sound; motion?: Motion; repeat?: number; easing?: string; id: string; target_id: string; property: string; effect?: string; order?: number; trigger?: string; duration?: number; delay?: number; keyframes?: Key[] }
 export interface Item {
   id: string; kind: string; name: string; locked: boolean; parent_id?: string | null; payload: any; style: any;
   /** The editor's own note of the group an object belongs to, for groups whose members keep slide coordinates. */

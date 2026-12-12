@@ -109,7 +109,7 @@ def deck_texts(doc, *, alt_text=False):
 
         add("title", slide["title"])
         for element in slide["elements"]:
-            if element["kind"] == "text":
+            if element["kind"] in {"shape", "text"} and "paragraphs" in element["payload"]:
                 for line, paragraph in enumerate(element["payload"]["paragraphs"]):
                     add("text", "".join(r["text"] for r in paragraph["runs"]), element["id"], line, locked=element["locked"])
             if alt_text and element["accessibility"].get("alt_text"):

@@ -1,12 +1,22 @@
 # SLAI Presentation
 
-Open, edit and present native `.spt` decks in a local browser. Run the editable three-slide courtyard review from the SLAI v2.5 repository root.
+Open, edit and present native `.spt` decks in a local browser. The app runs from `applications/spt` inside SLAI. Pair this branch with [SLAI's presentation-format changes](https://github.com/The-Outsider-97/SLAI/pull/127), which include the shared client modules, native reader and animation compiler.
+
+[Authoring and recovery guide](docs/AUTHORING.md) · [Verification and changed files](docs/VERIFICATION.md) · [Three-slide example](examples/authoring-motion.spt)
+
+Run from the paired SLAI root.
+
+```powershell
+python -m applications.spt applications/spt/examples/authoring-motion.spt
+```
+
+For the earlier branching review, use the built-in demo.
 
 ```powershell
 python -m applications.spt --demo
 ```
 
-Use `python -m applications.spt` for a blank deck, or `python -m applications.spt "C:\Projects\review.spt"` to open a file. The editor uses the Python standard library, SLAI’s shared local server and the existing `jsonschema` dependency. The browser assets ship with the checkout.
+Use `python -m applications.spt` for a blank deck, or `python -m applications.spt "C:\Projects\review.spt"` to open a file. The editor uses SLAI's shared local server and `jsonschema`. Install Pillow for raster import, thumbnails and conversions. The browser assets ship with the checkout.
 
 The Assistant tab uses SLAI agents, so start SPT with SLAI’s own Python environment, from the SLAI folder:
 
@@ -14,10 +24,11 @@ The Assistant tab uses SLAI agents, so start SPT with SLAI’s own Python enviro
 venv\Scripts\python.exe -m applications.spt
 ```
 
-Editing and presenting work with any Python that has `jsonschema`. An agent that cannot load says why; the rest keeps working.
+Editing and presenting do not require a live agent. Use the same Python environment as SLAI for agent features.
 
 | Option | What it does |
 |---|---|
+| `--autosave-file` | Authorize in-place saving to the named existing .spt file. The default destination is a local recovery copy. |
 | `--check` | Reports whether Python, `jsonschema`, SLAI and the built web client are in place and loads each agent SPT uses, then stops. |
 | `--build` | Rebuilds the web client from `src/client` first. Needs Node.js and TypeScript. |
 | `--port` | SPT uses 8772, or a free port if that one is busy. |
@@ -33,9 +44,9 @@ SPT uses SLAI Writer’s layout, built from the shared kit in `applications/tool
 | Ribbon | **Home** (slide, insert, group and stacking actions), **Design** (title, size, background), **Transition**, **Sound**, **Slide show**, **View** (grid, snap lines, margins) and **Assistant** (SLAI agents). |
 | Left panel | Slide thumbnails (drag to reorder, right-click for the slide menu) and the add-slide button. |
 | Right panel | **Assistant**, **Slide**, **Objects**, **Arrange selection** and **Animation sequence**. |
-| Status bar | Slide number, size, messages, preview from this slide, fit and zoom. |
+| Status bar | Uploads, save status and recovery settings, slide number, size, messages, preview, fit and zoom. |
 
-A change applies as soon as you leave a field or pick a value; there are no Apply buttons.
+Most fields commit on blur or selection. The timeline has explicit **Set key** and **Apply timing** controls.
 
 ## Try a branching review
 
@@ -53,7 +64,7 @@ The same native file can be opened through **Menu → Open**. [Download the cour
 | Structure a deck | Drag a thumbnail up or down to move its slide. Right-click it for **Cut**, **Copy**, **Copy its contents**, **Paste**, **Duplicate**, **Rename…**, **Hide** and **Delete**. Deleting a slide also removes links that pointed to it; Undo restores both. A hidden slide is still reachable through a link or the presenter’s slide picker. |
 | Move content between slides | Select objects and use Ctrl+C, Ctrl+X and Ctrl+V, or the right-click menu on the slide. **Copy its contents** takes everything on a slide at once. Pasted objects bring their pictures and effects, also into another deck opened afterwards. |
 | Set the canvas | Open the **Design** tab to rename the deck and set width and height in points. Resizing keeps object coordinates and sizes. |
-| Compose a slide | Insert text, a rectangle, ellipse, triangle, or a PNG, JPEG or GIF image. Add a description when inserting an image. Set text size, object color, names and alt text in the **Objects** panel, and the slide background on the **Design** tab. |
+| Compose a slide | Insert text, a rectangle, ellipse, triangle, or a PNG, JPEG, GIF, WebP, BMP, static SVG or SDRW drawing. Add a description when inserting an image. Set text size, object color, names and alt text in the **Objects** panel, and the slide background on the **Design** tab. |
 | Resize and position | Drag an object to move it and drag a square handle to resize it. Pictures keep their proportions; **Shift** frees them (and locks them for other objects). **Alt** ignores the grid and snap lines. X, Y, width and height can also be typed. Arrow keys move the selection by 1 point, or 10 with Shift. |
 | Turn an object | Select an object, several objects or a group and drag the round handle above them (below, when the top is off the slide). The object turns about its middle, a selection about the middle of the whole selection. The angle shows while you drag; **Shift** turns in steps of 15°, and 0°, 90°, 180° and 270° pull a little (**Alt** is exact). You can also type the angle in **Rotation (°)** in the Objects panel. Alignment treats a turned object by the space it covers. |
 | Arrange a selection | Shift-click objects, drag a box around them from an empty part of the slide, or use the multiple-selection list. Align a single object to the slide, align several to their combined bounds, or distribute three or more with equal gaps. Alignment works on unlocked, axis-aligned, unscaled top-level objects; a group moves as one. |
@@ -69,7 +80,10 @@ The same native file can be opened through **Menu → Open**. [Download the cour
 | Share a copy | **Share** offers .spt, PDF (optional password), PowerPoint, a self-playing web page, PNG pictures and a text outline, each listing what it does not keep. Download it, or choose where to save it. Where the browser supports it, **Send with Windows share…** passes the file on. **Print…** prints one slide per page. |
 | Add a branch | Select an object and set **Link to slide**. Links use slide IDs and survive reordering. |
 | Present | **Present** or **F5** starts at the first visible slide, **From this slide** or **Shift+F5** at the current one. **Reduce motion** keeps the order of reveals. |
-| Save and recover an edit | Use Undo/Redo, or save with Ctrl/Cmd+S. Saving also applies a field you are still typing in. **Save .spt** downloads the current native deck. Edits live in the running process until downloaded. |
+| Edit shape text | Double-click a shape, press F2 or use **Edit text**. Enter starts a paragraph, Escape cancels and clicking outside commits. The Objects panel controls typography, padding, overflow and fit. |
+| Drop and reuse artwork | Drop files onto the slide or into **Uploads** on the status bar. Search, preview, name and reuse files across presentations. |
+| Animate properties | Select one object, choose **Motion**, move the playhead and set a key. Enable **Edit keyframes** to record gestures. Use **Vertices** for compatible outlines and **Motion path** to draw a route. |
+| Save and recover an edit | Ctrl/Cmd+S saves to the authorized file or downloads a deck. The save indicator identifies the destination. Open **Menu > Recover presentation** to inspect previous sessions. |
 
 A deck that uses the newer transitions, the movement effects, motion paths, the bounce, spring and overshoot movements, cropping or sound records that in the file, so an older SPT says it cannot open it rather than showing it wrongly. Decks without them are written as before.
 
@@ -94,7 +108,7 @@ Not included, and why:
 | Safety Agent | In a trial without its security model it allowed an obvious phishing address, so a “safe” result would mislead. |
 | Knowledge Agent | Its search index accepts public documents only. |
 
-Speaker notes are part of the saved file. The audience window omits them from its frame response and screen. Both windows run under the same local user session. Rich runs and paragraphs remain native data. The plain-text editor preserves formatting on unchanged text around an edit. Tables have a basic display view. Unsupported visual objects, including charts and native model embeds, receive a labeled placeholder in the browser.
+Speaker notes are part of the saved file. The audience window omits them from its frame response and screen. Both windows run under the same local user session. Rich runs and paragraphs remain native data. The plain-text editor preserves formatting on unchanged text around an edit. Tables have a basic display view. SDRW uses the native vector renderer. Unsupported visual objects, including charts and 3D model embeds, receive a labeled placeholder.
 
 ## Comparison with Microsoft PowerPoint
 
@@ -112,11 +126,15 @@ Use SPT when the deliverable is an editable SLAI presentation with native object
 
 ## Format and tests
 
-The presentation facade exposes the same edit operations and a clock-injectable `start_show()` session to Python callers. Playback and navigation leave the saved document revision untouched. [Native SPT API and package contract](../../src/utils/presentation_formats/README.md)
+The presentation facade exposes the same edit operations and a clock-injectable `start_show()` session to Python callers. Playback and navigation leave the saved document revision untouched. [Native SPT API and package contract](https://github.com/The-Outsider-97/SLAI/blob/30066b0aeba0e07c914e640b271a2b1989e0ba6b/src/utils/presentation_formats/README.md)
 
 Run `python -m pytest -q tests/presentation_formats applications/tools/tests/test_server.py`. The two-screen and editor workflow tests use Playwright and Chromium when available. They exercise the HTTP launch surface, downloadable native bytes, cue navigation and audience rendering. The fixed legacy fixture was written by the original SPT implementation on release commit `03b54343b802b33407d0a7a2e67e34c3881fb4eb`.
 
-### Verification on 12 December 2026
+### Authoring update verification
+
+See the [test report](docs/VERIFICATION.md) for the Windows runs, browser checks, benchmark, remaining failures and reproduction commands.
+
+### Earlier verification before this update
 
 Checked after turning objects with the mouse and the richer motion paths and effects were added.
 
@@ -127,4 +145,4 @@ Checked after turning objects with the mouse and the richer motion paths and eff
 | Separate Linux workspace, Python 3.13.18, headless Chromium: `tests/presentation_formats` | 138 passed, 1 failed: the byte-for-byte legacy fixture, whose compressed bytes differ with that machine’s zlib. It passes on the author’s PC. |
 | Same workspace, headless Chromium: turning one object and a group, a curved turning repeating path with its own movement per leg, adding a point by dragging the route, effects with movement and repeat, and again grouping, snap lines, margins, crop, sound, sharing and presenting | Worked. |
 
-Not run: native Windows Python and browser, the agents inside SLAI’s own `venv`, and the whole repository suite.
+These earlier results covered Linux. See the current report for Windows coverage.

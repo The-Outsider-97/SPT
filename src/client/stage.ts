@@ -13,6 +13,7 @@ export interface StageOptions {
   gridStep(): number;
   addEffectTo(): void;
   editText(): void;
+  activeScene(): Editor["model"]["scene"];
   /** Stop anything that is animating the slide before it is touched. */
   settle(): void;
   /** Draws the open on-slide tool (cropping, motion path) instead of the handles; false when none is open. */
@@ -56,7 +57,7 @@ export function stage(editor: Editor, options: StageOptions) {
   let layer: SVGGElement | null = null;
 
   const point = (e: MouseEvent) => new DOMPoint(e.clientX, e.clientY).matrixTransform(surface.getScreenCTM()!.inverse());
-  const commandOf = (id: string) => editor.model.scene.commands.find((c) => c.id === id);
+  const commandOf = (id: string) => options.activeScene().commands.find((c) => c.id === id);
   const nodeOf = (id: string) => surface.querySelector<SVGGElement>(`[data-object="${CSS.escape(id)}"]`);
   const itemOf = (id: string) => editor.model.slide.elements.find((o) => o.id === id);
   /** The object and whatever is grouped with it. */
@@ -240,7 +241,7 @@ export function stage(editor: Editor, options: StageOptions) {
   function scaled(c: Command, factor: number, anchor: { x: number; y: number }): Command {
     const b = c.bounds;
     const bounds = { x: coord(anchor.x + (b.x - anchor.x) * factor), y: coord(anchor.y + (b.y - anchor.y) * factor), width: coord(b.width * factor), height: coord(b.height * factor) };
-    if (c.kind !== "text") return { ...c, bounds };
+    if (c.kind !== "text" || c.style.text_fit) return { ...c, bounds };
     const sized = (part: any) => (typeof part?.style?.font_size === "number" ? { ...part, style: { ...part.style, font_size: resized(part.style.font_size, factor) } } : part);
     const paragraphs = (c.payload.paragraphs || []).map((p: any) => sized({ ...p, runs: (p.runs || []).map(sized) }));
     return { ...c, bounds, payload: { ...c.payload, paragraphs }, style: { ...c.style, font_size: resized(c.style["font_size"] || 16, factor) } };
@@ -277,7 +278,7 @@ export function stage(editor: Editor, options: StageOptions) {
     const anchor = anchorOf(g);
     return g.parts.map(([command]) => {
       const next = scaled(command, g.factor, anchor), item = itemOf(command.id)!;
-      const text = command.kind === "text" ? { style: { ...item.style, font_size: next.style["font_size"] }, payload: { ...item.payload, paragraphs: next.payload.paragraphs } } : {};
+      const text = command.kind === "text" && !command.style.text_fit ? { style: { ...item.style, font_size: next.style["font_size"] }, payload: { ...item.payload, paragraphs: next.payload.paragraphs } } : {};
       return { op: "update_element", element_id: command.id, updates: { bounds: next.bounds, ...text } };
     });
   }
@@ -295,7 +296,7 @@ export function stage(editor: Editor, options: StageOptions) {
     if (item?.group && editor.selection.size > 1) {
       editor.select([id]);
       editor.paintSelection();
-    } else if (item?.kind === "text") options.editText();
+    } else if (item?.kind === "text" || item?.kind === "shape") options.editText();
     else if (item?.kind === "image") options.cropPicture();
   }
 
@@ -373,7 +374,7 @@ export function stage(editor: Editor, options: StageOptions) {
       const command = commandOf(o.id)!, [hx, hy] = handle.split(",").map(Number) as [number, number];
       drag = {
         kind: "resize", pointer: e.pointerId, start: point(e), id: o.id, hx, hy, box: { ...command.bounds }, next: { ...command.bounds },
-        command, node: nodeOf(o.id)!, image: command.kind === "image", ratio: ratioOf(command),
+        command, node: nodeOf(o.id)!, image: ["image", "sdrw"].includes(command.kind), ratio: ratioOf(command),
       };
       surface.setPointerCapture(e.pointerId);
       return;
@@ -511,6 +512,7 @@ export function stage(editor: Editor, options: StageOptions) {
       { label: "Duplicate", icon: "duplicate", disabled: none, run: () => void copies.duplicateObjects() },
       "separator",
       { label: "Select all", icon: "grid", disabled: !slide.elements.length, run: () => { editor.select(slide.object_ids); editor.paintSelection(); } },
+      ...(objects.length === 1 && ["text", "shape"].includes(objects[0]!.kind) ? [{ label: "Edit text", icon: "edit", disabled: locked, run: options.editText }] : []),
       ...(objects.length === 1 && objects[0]!.kind === "image" ? [{ label: "Crop picture", icon: "edit", disabled: locked, run: options.cropPicture }] : []),
       { label: "Add effect", icon: "play", disabled: none || locked, run: options.addEffectTo },
       { label: "Motion path", icon: "chevron-right", disabled: none || locked, run: options.editPath },
