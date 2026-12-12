@@ -18,6 +18,12 @@ export function shownBox(crop, fit, width, height) {
     const w = byWidth ? width : height * aspect, ht = byWidth ? width / aspect : height;
     return { x: (width - w) / 2, y: (height - ht) / 2, width: w, height: ht };
 }
+export function outlinePath(g, width, height) {
+    const part = (v) => v.cx === undefined ? "L" : v.dx === undefined
+        ? "Q " + v.cx * width + " " + v.cy * height + " "
+        : "C " + v.cx * width + " " + v.cy * height + " " + v.dx * width + " " + v.dy * height + " ";
+    return g.vertices.map((v, i) => (i ? part(v) : "M") + v.x * width + " " + v.y * height).join(" ") + (g.closed ? " Z" : "");
+}
 export const textOf = (payload) => (payload.paragraphs || []).map((p) => (p.runs || []).map((r) => r.text || "").join("")).join("\n");
 export const notesOf = (notes) => notes.map((n) => (typeof n === "string" ? n : (n?.text ?? ""))).join("\n");
 export function color(value, fallback) {
@@ -25,46 +31,106 @@ export function color(value, fallback) {
 }
 const foreignBox = (width, height, child) => s("foreignObject", { attrs: { width, height } }, child);
 const placeholder = (c) => foreignBox(c.bounds.width, c.bounds.height, h("div", { class: "slide-placeholder", text: c.accessibility.alt_text || c.kind }));
-function styleText(node, style = {}) {
+export function styleText(node, style = {}) {
     if (Number.isFinite(style["font_size"]) && style["font_size"] > 0)
         node.style.fontSize = style["font_size"] + "px";
     if (style["color"])
         node.style.color = color(style["color"], "#172c25");
-    if (style["bold"] === true)
+    if (typeof style.font_family === "string" && /^[\p{L}\p{N} ._-]{1,80}$/u.test(style.font_family))
+        node.style.fontFamily = '"' + style.font_family + '", Arial, sans-serif';
+    if (Number.isFinite(style.font_weight))
+        node.style.fontWeight = String(style.font_weight);
+    if (Number.isFinite(style.letter_spacing))
+        node.style.letterSpacing = style.letter_spacing + "px";
+    if (Number.isFinite(style.line_spacing))
+        node.style.lineHeight = String(style.line_spacing);
+    if (style.underline || style.strike)
+        node.style.textDecoration = [style.underline && "underline", style.strike && "line-through"].filter(Boolean).join(" ");
+    if (!style.font_weight && style["bold"] === true)
         node.style.fontWeight = "bold";
     if (style["italic"] === true)
         node.style.fontStyle = "italic";
     if (["left", "center", "right", "justify"].includes(style["align"]))
         node.style.textAlign = style["align"];
 }
+const fits = new Map();
+function textLayer(c, style) {
+    const { width, height } = c.bounds, pad = style.padding ?? (c.kind === "shape" ? 6 : 0);
+    const body = h("div", { class: "slide-text" }), block = h("div");
+    styleText(body, style);
+    const overflow = style.overflow_mode || "clip";
+    Object.assign(body.style, { boxSizing: "border-box", padding: pad + "px", display: "flex", flexDirection: "column",
+        overflow: overflow === "clip" ? "hidden" : overflow === "scroll" ? "auto" : "visible",
+        whiteSpace: style.wrap === false ? "pre" : "pre-wrap", justifyContent: { top: "start", middle: "safe center", bottom: "safe end" }[style.vertical_align || (c.kind === "shape" ? "middle" : "top")] });
+    block.style.flex = "none";
+    if (c.kind === "shape" && !style.align)
+        body.style.textAlign = "center";
+    for (const paragraph of c.payload.paragraphs || []) {
+        const p = h("p");
+        styleText(p, paragraph.style);
+        if (block.childElementCount)
+            p.style.marginTop = (style.paragraph_spacing || 0) + "px";
+        for (const run of paragraph.runs || []) {
+            const span = h("span", { text: run.text });
+            styleText(span, run.style);
+            p.append(span);
+        }
+        if (!p.textContent)
+            p.append(h("br"));
+        block.append(p);
+    }
+    body.append(block);
+    if (style.text_fit === "auto" && width > 2 * pad && height > 2 * pad) {
+        const key = JSON.stringify([c.payload.paragraphs, width, height, body.style.cssText, style.paragraph_spacing]);
+        let ratio = fits.get(key);
+        if (!ratio) {
+            const probe = body.cloneNode(true);
+            Object.assign(probe.style, { position: "fixed", visibility: "hidden", width: width + "px", height: height + "px", left: "-100000px" });
+            document.body.append(probe);
+            let lo = .01, hi = 1;
+            for (let i = 0; i < 9; i++) {
+                const mid = i ? (lo + hi) / 2 : 1;
+                probe.firstChild.style.zoom = String(mid);
+                if (probe.scrollHeight <= probe.clientHeight + 1 && probe.scrollWidth <= probe.clientWidth + 1)
+                    lo = mid;
+                else
+                    hi = mid;
+                if (lo === 1)
+                    break;
+            }
+            probe.remove();
+            ratio = lo;
+            if (fits.size >= 128)
+                fits.delete(fits.keys().next().value);
+            if (key.length <= 16000)
+                fits.set(key, ratio);
+        }
+        block.style.zoom = String(ratio);
+    }
+    return s("foreignObject", { attrs: { width, height, overflow: overflow === "visible" ? "visible" : "hidden" } }, body);
+}
+function textContent(c) {
+    const fade = c.style.font_transition;
+    if (!fade)
+        return textLayer(c, c.style);
+    return s("g", {}, ...[fade.from, fade.to].map((font_family, i) => s("g", { attrs: { opacity: i ? fade.mix : 1 - fade.mix } }, textLayer(c, { ...c.style, font_family }))));
+}
 function content(c) {
     const { width, height } = c.bounds;
     const { payload, style } = c;
-    if (c.kind === "text") {
-        const body = h("div", { class: "slide-text" });
-        styleText(body, style);
-        for (const paragraph of payload.paragraphs) {
-            const p = h("p");
-            styleText(p, paragraph.style);
-            for (const run of paragraph.runs || []) {
-                const span = h("span", { text: run.text });
-                styleText(span, run.style);
-                p.append(span);
-            }
-            body.append(p);
-        }
-        return foreignBox(width, height, body);
+    const shape = c.geometry || payload.geometry;
+    if (c.kind === "text")
+        return textContent(c);
+    if (c.kind === "shape" || (c.kind === "sdrw" && shape)) {
+        const paints = { fill: color(style.fill, c.kind === "sdrw" || shape?.closed === false ? "none" : "#427865"),
+            stroke: color(style.stroke, shape?.closed === false || c.kind === "sdrw" ? "#26394a" : "none"), "stroke-width": style.stroke_width ?? 1 };
+        const outline = shape ? s("path", { attrs: { d: outlinePath(shape, width, height), ...paints } })
+            : payload.shape === "ellipse" ? s("ellipse", { attrs: { cx: width / 2, cy: height / 2, rx: width / 2, ry: height / 2, ...paints } })
+                : payload.shape === "triangle" ? s("polygon", { attrs: { points: [width / 2, 0, width, height, 0, height].join(" "), ...paints } })
+                    : s("rect", { attrs: { width, height, ...paints, rx: style.corner_radius || 0 } });
+        return payload.paragraphs ? s("g", {}, outline, textContent(c)) : outline;
     }
-    if (c.kind === "shape") {
-        const paints = { fill: color(style["fill"], "#427865"), stroke: color(style["stroke"], "none") };
-        if (payload.shape === "ellipse")
-            return s("ellipse", { attrs: { cx: width / 2, cy: height / 2, rx: width / 2, ry: height / 2, ...paints } });
-        if (payload.shape === "triangle")
-            return s("polygon", { attrs: { points: `${width / 2},0 ${width},${height} 0,${height}`, ...paints } });
-        if (!payload.shape || payload.shape === "rectangle")
-            return s("rect", { attrs: { width, height, ...paints } });
-    }
-    if (c.kind === "image" && /^sha256-[a-f\d]{64}$/.test(payload.asset_id)) {
+    if (["image", "sdrw"].includes(c.kind) && /^sha256-[a-f\d]{64}$/.test(payload.asset_id)) {
         const fit = { cover: "xMidYMid slice", stretch: "none", contain: "xMidYMid meet" };
         const crop = payload.crop;
         // A cropped picture is drawn on a 1000 × 1000 sheet, of which a window shows the kept part.

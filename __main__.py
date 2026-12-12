@@ -38,11 +38,14 @@ def main(argv=None):
     source.add_argument(
         "--demo", action="store_true", help="open an editable branching design review"
     )
+    parser.add_argument("--autosave-file", action="store_true", help="Allow autosave to update the named .spt file")
     parser.add_argument("--check", action="store_true", help="check what SPT needs, then stop")
     parser.add_argument("--build", action="store_true", help="rebuild the web client first")
     add_server_arguments(parser, title=TITLE, default_port=DEFAULT_PORT)
     args = parser.parse_args(argv)
 
+    if args.autosave_file and not args.file:
+        parser.error("--autosave-file requires an existing .spt file")
     client_dir = Path(args.client_dir) if args.client_dir else ROOT / "dist"
     if args.build:
         startup.build_client(ROOT)
@@ -63,7 +66,7 @@ def main(argv=None):
     data_dir = Path(args.data_dir) if args.data_dir else default_data_dir("spt", "Presentation")
     server = listen(
         lambda port: make_server(
-            document, token=token, port=port, data_dir=data_dir, client_dir=client_dir
+            document, token=token, port=port, data_dir=data_dir, client_dir=client_dir, write_file=args.autosave_file
         ),
         DEFAULT_PORT if args.port is None else args.port,
         fallback=args.port is None or args.port_fallback,

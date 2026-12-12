@@ -5,7 +5,7 @@ import { draw, setAssetSource, SLIDE_CSS, type Command, type Scene } from "./sce
 import { transitionFrame } from "./transitions.js";
 
 interface Cue { asset: string; volume: number; at: number }
-interface Segment { frames: (Partial<Command>[] | null)[]; sounds: Cue[] }
+interface Segment { step?: number; frames: (Partial<Command>[] | null)[]; sounds: Cue[] }
 interface Page {
   id: string; hidden: boolean; scene: Scene; segments: Segment[];
   transition: { kind: string; duration: number; direction?: string; sound?: { asset_id: string; volume: number } };
@@ -74,12 +74,14 @@ function run(outgoing?: Scene): void {
   const of = deck.slides[page]!, segment = of.segments[part]!, entry = of.transition;
   if (part === 0 && entry.sound) sound(entry.sound.asset_id, entry.sound.volume, 0);
   for (const cue of segment.sounds) sound(cue.asset, cue.volume, cue.at);
-  const moving = outgoing && entry.kind !== "cut" ? entry.duration : 0;
-  const length = Math.max(moving, (segment.frames.length - 1) * deck.step);
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const step = segment.step || deck.step;
+  const moving = !reduce && outgoing && entry.kind !== "cut" ? entry.duration : 0;
+  const length = Math.max(moving, reduce ? 0 : (segment.frames.length - 1) * step);
   const began = performance.now();
   let last = -1;
   const tick = (now: number): void => {
-    const seconds = (now - began) / 1000, index = Math.floor(seconds / deck.step);
+    const seconds = (now - began) / 1000, index = reduce ? segment.frames.length-1 : Math.floor(seconds / step);
     if (index !== last || seconds < moving) {
       paint(sceneAt(of, part, index), seconds < moving ? outgoing : undefined, moving ? seconds / moving : 1);
       last = index;
@@ -87,7 +89,7 @@ function run(outgoing?: Scene): void {
     if (seconds <= length) animation = requestAnimationFrame(tick);
     else paint(settled(of, part));
   };
-  paint(sceneAt(of, part, 0), outgoing, moving ? 0 : 1);
+  paint(sceneAt(of, part, reduce ? segment.frames.length-1 : 0), outgoing, moving ? 0 : 1);
   animation = requestAnimationFrame(tick);
   $("where").textContent = `${page + 1} / ${deck.slides.length}`;
 }

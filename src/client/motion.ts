@@ -154,7 +154,7 @@ export function motion(editor: Editor, options: MotionOptions) {
     await editor.edit();
     await editor.enqueue(async () => {
       const base = editor.model.scene, id = editor.model.slide.id;
-      const result = await editor.api.get<{ step: number; frames: Partial<Command>[][] }>(`/previews/${id}/motion`, editor.version());
+      const result = await editor.api.get<{ step: number; frames: Partial<Command>[][] }>(`/previews/${id}/motion`, {...editor.version(),reduce:input("reduce").checked});
       const known = new Map(base.commands.map((c) => [c.id, c]));
       play((seconds) => {
         if (editor.model.scene !== base) return false;
@@ -199,7 +199,7 @@ export function motion(editor: Editor, options: MotionOptions) {
     replace(select("effect"), ...Object.entries(CATEGORIES).map(([category, label]) =>
       h("optgroup", { attrs: { label } }, ...catalog.filter((e) => e.category === category).map((e) => new Option(e.label, e.name)))));
     select("effect").value = "fade-in";
-    replace(select("effectEasing"), new Option("As designed", ""), ...EASINGS.map(([value, text]) => new Option(text, value)));
+    replace(select("effectEasing"), new Option("As designed", ""), ...EASINGS.filter(([v])=>v!=="custom").map(([value, text]) => new Option(text, value)));
     replace(select("transition"), ...TRANSITIONS.map(([value, label]) => new Option(label, value)));
     select("effect").onchange = offer;
     select("transition").addEventListener("change", offerDirection);

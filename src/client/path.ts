@@ -8,10 +8,10 @@ import { REACH, clearHits, hits, outline, pull, shifted, showHits, union, type L
 import type { Editor, Item, Track } from "./types.js";
 
 /** Offset from the object's position, in points, and the seconds taken to get there from the point before. */
-interface Point { x: number; y: number; duration: number; easing: string; wait: number; turn?: number }
-interface Options { trigger: string; delay: number; shape: string; orient: string; face: number; back: boolean; repeat: number }
+interface Point { x: number; y: number; duration: number; easing: string; wait: number; turn?: number; handles?:number[]; curve?:number[]; sharp?:boolean }
+interface Options { constant?:boolean; reverse?:boolean; trigger: string; delay: number; shape: string; orient: string; face: number; back: boolean; repeat: number }
 interface State { slide: string; id: string; ids: string[]; points: Point[]; options: Options; sending: number }
-interface Drag { pointer: number; index: number; start: { x: number; y: number }; from: Point; moved: boolean; before?: Point[] }
+interface Drag { pointer: number; index: number; start: { x: number; y: number }; from: Point; moved: boolean; control?:number; sketch?:boolean; before?: Point[] }
 
 const MOST = 50;
 const round = (value: number, places = 2) => Number(value.toFixed(places));
@@ -19,6 +19,8 @@ const $ = <T extends HTMLElement = HTMLElement>(id: string): T => document.getEl
 
 export const EASINGS: [string, string][] = [
   ["linear", "Even speed"], ["ease-in", "Slow start"], ["ease-out", "Slow end"], ["ease-in-out", "Slow start and end"],
+  ["sine","Sine"],["quadratic","Quadratic"],["cubic","Cubic"],["quartic","Quartic"],["quintic","Quintic"],
+  ["exponential","Exponential"],["circular","Circular"],["step","Step"],["custom","Custom cubic Bézier"],
   ["back-out", "Overshoot, then settle"], ["back-in", "Wind up first"], ["bounce-out", "Bounce at the end"], ["elastic-out", "Spring at the end"],
 ];
 const DEFAULTS: Options = { trigger: "on-click", delay: 0, shape: "straight", orient: "keep", face: 0, back: false, repeat: 1 };
@@ -29,8 +31,8 @@ export function pointsOf(tracks: Track[], id: string, canvas: { width: number; h
   const x = mine.find((t) => t.property === "path_x"), y = mine.find((t) => t.property === "path_y");
   const base = { ...DEFAULTS, trigger: x?.trigger ?? "on-click", delay: x?.delay ?? 0, repeat: x?.repeat ?? 1 };
   if (x?.motion) {
-    const { points, shape, orient, face, back, repeat } = x.motion;
-    return { points: points.map((p) => ({ ...p })), options: { ...base, shape, orient, face, back, repeat } };
+    const { points, shape, orient, face, back, repeat, constant, reverse } = x.motion;
+    return { points: points.map((p) => ({ ...p })), options: { ...base, shape, orient, face, back, repeat, constant:!!constant,reverse:!!reverse } };
   }
   if (!x?.keyframes || !y?.keyframes) return { points: [], options: base };
   const easing = x.easing ?? "ease-in-out";   // older paths: one easing for every leg
@@ -42,18 +44,43 @@ export function pointsOf(tracks: Track[], id: string, canvas: { width: number; h
 }
 
 /* The route between the points, drawn with the same maths the server samples it with (spt_motion.py). */
-type Pt = { x: number; y: number };
+type Pt = { x: number; y: number; handles?:number[]; sharp?:boolean };
+function controls(a:Pt,b:Pt) {
+  const x=b.x-a.x,y=b.y-a.y;
+  return b.handles || [a.x+x/3-y/4,a.y+y/3+x/4,a.x+2*x/3-y/4,a.y+2*y/3+x/4];
+}
 function along(shape: string, nodes: Pt[], leg: number, t: number): Pt {
   const p1 = nodes[leg]!, p2 = nodes[leg + 1]!;
-  if (shape !== "curve") return { x: p1.x + (p2.x - p1.x) * t, y: p1.y + (p2.y - p1.y) * t };
+  if (shape === "straight") return { x: p1.x + (p2.x - p1.x) * t, y: p1.y + (p2.y - p1.y) * t };
   const p0 = nodes[Math.max(leg - 1, 0)]!, p3 = nodes[Math.min(leg + 2, nodes.length - 1)]!;
+  if (shape==="ellipse" || shape==="circle") {
+    const u=(1-Math.cos(Math.PI*t))/2, v=Math.sin(Math.PI*t)*(shape==="circle"?1:.55)/2;
+    const dx=p2.x-p1.x,dy=p2.y-p1.y;
+    return {x:p1.x+dx*u-dy*v,y:p1.y+dy*u+dx*v};
+  }
+  if (shape!=="curve") {
+    const handles=controls(p1,p2),m=1-t;
+    const axis=(k:"x"|"y",i:number)=>{
+      let q=handles[i]!,r=handles[i+2]!;
+      if(shape==="quadratic")return m*m*p1[k]+2*m*t*q+t*t*p2[k];
+      if(shape==="smooth"||shape==="freehand") {
+        const d=(a:Pt,b:Pt)=>Math.max(1e-6,Math.sqrt(Math.hypot(a.x-b.x,a.y-b.y)));
+        const a=d(p0,p1), b=d(p1,p2), c=d(p2,p3);
+        const tangent=(x:Pt,y:Pt,z:Pt,l:number,r:number)=>b*((y[k]-x[k])/l-(z[k]-x[k])/(l+r)+(z[k]-y[k])/r)/3;
+        q=p1[k]+(p1.sharp?0:tangent(p0,p1,p2,a,b));
+        r=p2[k]-(p2.sharp?0:tangent(p1,p2,p3,b,c));
+      }
+      return m**3*p1[k]+3*m*m*t*q+3*m*t*t*r+t**3*p2[k];
+    };
+    return {x:axis("x",0),y:axis("y",1)};
+  }
   const f = (a: number, b: number, c: number, d: number) => 0.5 * (2 * b + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (-a + 3 * b - 3 * c + d) * t ** 3);
   return { x: f(p0.x, p1.x, p2.x, p3.x), y: f(p0.y, p1.y, p2.y, p3.y) };
 }
 /** The route as a list of points, and which leg each belongs to. */
 function route(shape: string, points: Point[]): { at: Pt; leg: number }[] {
   const nodes: Pt[] = [{ x: 0, y: 0 }, ...points];
-  const steps = shape === "curve" ? 16 : 1, out: { at: Pt; leg: number }[] = [{ at: nodes[0]!, leg: 0 }];
+  const steps = shape === "straight" ? 1 : 40, out: { at: Pt; leg: number }[] = [{ at: nodes[0]!, leg: 0 }];
   for (let leg = 0; leg < points.length; leg++) for (let k = 1; k <= steps; k++) out.push({ at: along(shape, nodes, leg, k / steps), leg });
   return out;
 }
@@ -140,6 +167,21 @@ export function motionPath(editor: Editor, hooks: { preview(): void; stopPreview
     // Point 1 sits on the object itself, so it must not be in the way of dragging it.
     const first = s("g", { class: "path-start" }, ...badge(centre.x, centre.y, 1));
     layer.append(line, ...numbers, first);
+    const points=state.points, path=state.options.shape;
+    points.forEach((p,i)=>{
+      const a=points[i-1]||{x:0,y:0};
+      const nodes=[{x:0,y:0},...points], mid=along(path,nodes,i,.5), next=along(path,nodes,i,.51);
+      const degrees=Math.atan2(next.y-mid.y,next.x-mid.x)*180/Math.PI+(state!.options.reverse?180:0);
+      layer!.append(s("path",{attrs:{d:"M-5 -4 L3 0 L-5 4",fill:"none",stroke:"#137be3","stroke-width":2,
+        "pointer-events":"none",transform:"translate("+(centre.x+mid.x)+" "+(centre.y+mid.y)+") rotate("+degrees+") scale("+unit+")"}}));
+      if(path!=="quadratic" && path!=="cubic") return;
+      const coords=controls(a,p);
+      for(const j of (path==="cubic"?[0,2]:[0])) {
+        const start=j===0?a:p, x=centre.x+coords[j], y=centre.y+coords[j+1];
+        layer!.append(s("line",{class:"path-line",attrs:{x1:centre.x+start.x,y1:centre.y+start.y,x2:x,y2:y}}),
+          s("circle",{attrs:{cx:x,cy:y,r:6*unit,fill:"#d15b28",stroke:"#fff","data-bezier":j,"data-point":i,cursor:"move"}}));
+      }
+    });
     surface.append(layer);
   }
 
@@ -178,6 +220,8 @@ export function motionPath(editor: Editor, hooks: { preview(): void; stopPreview
         h("label", {}, h("span", { text: "Seconds" }), seconds),
         h("label", {}, h("span", { text: "Wait there (s)" }), number(point.wait, `Seconds to wait at point ${i + 2}`, 0, 600, 0.05, (v) => edit(i, { wait: v }))),
         h("label", {}, h("span", { text: "Movement" }), choice(EASINGS, point.easing, (v) => edit(i, { easing: v }), `Movement to point ${i + 2}`)),
+        ...(["smooth","freehand"].includes(now.options.shape)?[h("label",{},h("input",{type:"checkbox",checked:!!point.sharp,
+          on:{change:e=>edit(i,{sharp:(e.target as HTMLInputElement).checked})}}),"Sharp corner")]:[]),
         ...(now.options.orient === "set" ? [h("label", {}, h("span", { text: "Angle there (°)" }), turn)] : []),
       ];
       return h("li", {}, h("span", { text: `Point ${i + 1} → ${i + 2}` }), ...rest,
@@ -196,6 +240,12 @@ export function motionPath(editor: Editor, hooks: { preview(): void; stopPreview
     $("pathFaceRow").hidden = o.orient !== "follow";
     $<HTMLInputElement>("pathRepeat").value = String(o.repeat);
     $<HTMLInputElement>("pathBack").checked = o.back;
+    $<HTMLInputElement>("pathConstant").checked=!!o.constant;
+    $<HTMLInputElement>("pathReverse").checked=!!o.reverse;
+    $("pathSmoothingRow").hidden=o.shape!=="freehand";
+    $("pathCustomRow").hidden=!easings.has("custom");
+    const curve=state.points.find(p=>p.easing==="custom")?.curve;
+    if(curve) $<HTMLInputElement>("pathCustom").value=curve.join(",");
     const every = $<HTMLSelectElement>("pathEasing");
     every.querySelector("[value=mixed]")?.remove();
     if (easings.size > 1) every.append(new Option("Different on some legs", "mixed"));
@@ -221,7 +271,10 @@ export function motionPath(editor: Editor, hooks: { preview(): void; stopPreview
       return false;
     }
     // While changes are travelling, the points here are newer than the server's.
-    if (!state.sending) Object.assign(state, pointsOf(editor.model.slide.timeline.tracks, state.id, editor.model.scene.canvas));
+    if (!state.sending) {
+      const current=pointsOf(editor.model.slide.timeline.tracks,state.id,editor.model.scene.canvas);
+      if (current.points.length || state.points.length) Object.assign(state,current);
+    }
     drawRoute();
     drawList();
     return true;
@@ -232,11 +285,14 @@ export function motionPath(editor: Editor, hooks: { preview(): void; stopPreview
     if (!now) return;
     now.points = points;
     now.options = { ...now.options, ...options };
+    if(!points.length && !editor.model.slide.timeline.tracks.some(t=>t.target_id===now.id && t.effect==="path")) {
+      drawList();drawRoute();return;
+    }
     now.sending++;
     drawRoute();
     drawList();
     const who = now.ids.length > 1 ? { element_ids: now.ids } : { element_id: now.id };
-    const sent = points.map((p) => ({ x: p.x, y: p.y, duration: p.duration, easing: p.easing, wait: p.wait, ...(p.turn === undefined ? {} : { turn: p.turn }) }));
+    const sent = points.map(p=>({...p,...(p.easing==="custom"?{curve:p.curve||$<HTMLInputElement>("pathCustom").value.split(",").map(Number)}:{})}));
     void editor.edit([{ op: "set_motion_path", slide_id: now.slide, ...who, points: sent, ...now.options }])
       .finally(() => { now.sending--; if (!now.sending && state === now) editor.redraw(); });
   }
@@ -278,6 +334,13 @@ export function motionPath(editor: Editor, hooks: { preview(): void; stopPreview
     down(e) {
       hooks.stopPreview();
       const element = e.target as Element, own = state!.ids.map((id) => `[data-object="${CSS.escape(id)}"]`).join(",");
+      const handle=element.closest<SVGElement>("[data-bezier]");
+      if(handle) {
+        const index=Number(handle.dataset.point),from=state!.points[index]!;
+        drag={pointer:e.pointerId,index,start:localPoint(surface,e),moved:false,control:Number(handle.dataset.bezier),
+          from:{...from,handles:controls(state!.points[index-1]||{x:0,y:0},from)}};
+        surface.setPointerCapture(e.pointerId);return;
+      }
       const number = element.closest<SVGElement>(".path-number-drag")?.dataset["point"];
       // Where a copy overlaps the object, the object is what is being dragged.
       const onObject = document.elementsFromPoint(e.clientX, e.clientY).some((n) => n.closest(own));
@@ -303,7 +366,7 @@ export function motionPath(editor: Editor, hooks: { preview(): void; stopPreview
         const origin = copy === undefined ? { x: 0, y: 0 } : state!.points[Number(copy)]!;
         from = { x: origin.x, y: origin.y, duration: 1, easing: state!.points[state!.points.length - 1]?.easing ?? "ease-in-out", wait: 0 };
       }
-      drag = { pointer: e.pointerId, index, start: localPoint(surface, e), from: from!, moved: false };
+      drag = { pointer: e.pointerId, index, start: localPoint(surface, e), from: from!, moved: false, sketch:state!.options.shape==="freehand" && index===state!.points.length };
       surface.setPointerCapture(e.pointerId);
     },
     move(e) {
@@ -311,12 +374,25 @@ export function motionPath(editor: Editor, hooks: { preview(): void; stopPreview
       const p = localPoint(surface, e), dx = p.x - drag.start.x, dy = p.y - drag.start.y;
       if (!drag.moved && Math.hypot(dx, dy) < 3 * pixel(surface)) return;
       drag.moved = true;
+      if (drag.control!==undefined) {
+        const a=drag.control, h=drag.from.handles!.slice();
+        h[a]=round(h[a]+dx);h[a+1]=round(h[a+1]+dy);
+        state.points[drag.index]={...drag.from,handles:h};drawRoute();return;
+      }
       let x = drag.from.x + dx, y = drag.from.y + dy;
       const box = frameOf(state.ids), lines = e.altKey ? [] : hooks.lines();
       const near = pull(shifted(box, x, y), lines, REACH * pixel(surface));
       x = round(x + (near.dx ?? 0), 3);
       y = round(y + (near.dy ?? 0), 3);
       const point = { ...drag.from, x, y };
+      if (drag.sketch) {
+        const prev=state.points[drag.index-1]||drag.from;
+        const distance=Math.hypot(x-prev.x,y-prev.y);
+        point.duration=round(Math.max(.05,distance/160),3); point.easing="linear";
+        state.points[drag.index]=point;
+        if(distance>Number($<HTMLInputElement>("pathSmoothing").value)*pixel(surface) && drag.index<MOST-1) drag.index++;
+        drawRoute();return;
+      }
       const points = state.points.slice();
       points[drag.index] = point;
       state.points = points;
@@ -356,6 +432,12 @@ export function motionPath(editor: Editor, hooks: { preview(): void; stopPreview
     option("pathOrient", () => ({ orient: $<HTMLSelectElement>("pathOrient").value }));
     option("pathFace", () => ({ face: Number($<HTMLSelectElement>("pathFace").value) }));
     option("pathRepeat", () => ({ repeat: Math.min(1000, Math.max(1, Math.round($<HTMLInputElement>("pathRepeat").valueAsNumber || 1))) }));
+    option("pathReverse",()=>({reverse:$<HTMLInputElement>("pathReverse").checked}));
+    option("pathConstant",()=>({constant:$<HTMLInputElement>("pathConstant").checked}));
+    $("pathCustom").onchange=()=>{
+      const curve=$<HTMLInputElement>("pathCustom").value.split(",").map(Number);
+      change((state?.points||[]).map(p=>p.easing==="custom"?{...p,curve}:p));
+    };
     option("pathBack", () => ({ back: $<HTMLInputElement>("pathBack").checked }));
     const every = $<HTMLSelectElement>("pathEasing");
     every.replaceChildren(...EASINGS.map(([value, text]) => new Option(text, value)));

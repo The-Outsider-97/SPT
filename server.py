@@ -22,10 +22,13 @@ from applications.tools.slai import find_slai_root, shared_assets_dir
 from applications.tools.storage import Pref, Prefs
 from src.utils.presentation_formats.spt_embeds import audio_type
 from src.utils.presentation_formats.spt_effects import catalog
-from src.utils.presentation_formats.spt_timeline import active_until
+from src.utils.presentation_formats.spt_timeline import preview_plan
+from math import ceil, isfinite
 from src.utils.spt import MIME_TYPE, ConflictError, SPTDocument, SPTError
 
 from . import share, sounds
+from .workspace import AutoSave, DEFAULTS
+from src.utils.presentation_formats.spt_visual import LIMIT, MIMES
 from .assistant import Assistant, deck_texts
 
 ROOT = Path(__file__).parent
@@ -43,7 +46,7 @@ ROUTES = Router()
 
 
 class Studio:
-    def __init__(self, document, prefs=None, assistant=None, client_dir=None):
+    def __init__(self, document, prefs=None, assistant=None, client_dir=None, data_dir=None, write_file=False):
         self.lock = RLock()
         self.client_dir = Path(client_dir) if client_dir else ROOT / "dist"
         self.assistant = assistant or Assistant()
@@ -51,15 +54,19 @@ class Studio:
         self.appearance = prefs.snapshot() if prefs else {}
         self.clip = None  # what was copied; it outlives the deck, so slides can be carried into another one
         self.replace(document)
+        self.autosave = AutoSave(self, data_dir, write_file)
 
     def replace(self, document):
         self.document = document
         self.generation = token_hex(12)
         self.show = None
         self.show_id = None
+        if hasattr(self, "autosave"):
+            self.autosave.reset()
 
     def state(self, selected=None):
         doc = self.document
+        self.autosave.changed()
         slides = doc.query_slides(limit=None)
         if selected not in {s["id"] for s in slides}:
             selected = slides[0]["id"]
@@ -136,6 +143,7 @@ def config(app, req):
         "effects": catalog(),
         "sounds": sounds.catalog(),
         "formats": share.formats(),
+        "save": app.autosave.status(),
     }
 
 
@@ -169,22 +177,27 @@ def motion(app, req):
     app.check(req.query)
     slide_id = req.params["slide_id"]
     timeline = app.document.slide_details(slide_id, include_elements=False)["timeline"]
-    cues = sum(t.get("trigger") == "on-click" for t in timeline["tracks"])
-    clicks, frames, now, step = [], [], 0.0, 1 / 30
-    while len(frames) < MOTION_FRAMES:
-        scene = app.document.compile_slide(slide_id, time_seconds=now, event_history=clicks)
-        frames.append(
-            [
-                {key: c[key] for key in ("id", "bounds", "transform", "style", "reveal") if key in c}
-                for c in scene["commands"]
-            ]
-        )
-        if now >= active_until(timeline, now, clicks, False):
-            if len(clicks) >= cues:
-                break
-            clicks.append({"kind": "click", "time": now + step})
-        now += step
-    return {"step": step, "frames": frames}
+    only = req.query.get("track")
+    reduced = req.query.get("reduce")=="true"
+    if only:
+        tracks = [t for t in timeline["tracks"] if t["id"]==only]
+        if not tracks: raise BadRequest("Select an existing animation track.")
+        timeline = {"tracks":[{**tracks[0],"trigger":"absolute","delay":0}],"events":[]}
+    starts, clicks, length = preview_plan(timeline,reduced)
+    def frame(t):
+        scene = app.document.compile_slide(slide_id, time_seconds=t, event_history=clicks,
+                                           reduced_motion=reduced, only_track=only)
+        return share.frame_parts(scene)
+    if "at" in req.query:
+        at = float(req.query["at"])
+        if not isfinite(at) or not 0 <= at <= 1e9: raise BadRequest("Invalid playhead.")
+        return {"starts": starts, "duration": length, "frame":frame(at)}
+    # Cap both command count and sample count. Long effects retain their full duration.
+    objects = len(app.document.slide_details(slide_id, include_elements=False)["object_ids"])
+    count = max(1,min(ceil(length*60),MOTION_FRAMES-1,60000//max(objects,1)))
+    step = length/count if length else 1/60
+    return {"step":step,"duration":length,"starts":starts,
+            "frames":[frame(i*step if i<count else length) for i in range(count+1)]}
 
 
 @route("POST", "open")
@@ -213,9 +226,9 @@ def download(app, req):
 
 @route("GET", "images/{asset_id}")
 def image(app, req):
-    mime, raw = app.document.raster_asset(req.params["asset_id"])
+    mime, raw = app.document.visual_asset(req.params["asset_id"])
     # The address is the hash of the bytes, so the browser may keep it: a playing slide does not fetch it again.
-    return Response(200, raw, mime, {"Cache-Control": "private, max-age=31536000, immutable"})
+    return Response(200, raw, mime, {"Cache-Control": "private, max-age=31536000, immutable", "Content-Security-Policy": "default-src 'none'; sandbox"})
 
 
 @route("POST", "image")
@@ -226,25 +239,96 @@ def add_image(app, req):
     if not alt:
         raise BadRequest("Describe the image before inserting it.")
     mime = req.headers.get("content-type", "").split(";")[0]
-    if mime not in {"image/png", "image/jpeg", "image/gif"}:
-        raise BadRequest("Choose a PNG, JPEG or GIF image.")
-    canvas = app.document.compile_slide(slide, authored=True)["canvas"]
-    # The picture's own width over height, so its frame (and the resize handles) fit it exactly.
-    ratio = float(req.query.get("ratio") or canvas["width"] / canvas["height"])
-    if not 0.01 <= ratio <= 100:
-        raise BadRequest("That picture is too narrow or too wide to insert.")
-    width = min(canvas["width"] * 0.5, canvas["height"] * 0.6 * ratio)
-    bounds = {
-        "x": canvas["width"] * 0.1,
-        "y": canvas["height"] * 0.15,
-        "width": round(width, 3),
-        "height": round(width / ratio, 3),
-    }
-    eid = app.document.add_image(
-        slide, req.bytes(UPLOAD_LIMIT), bounds, alt_text=alt, media_type=mime
-    )
+    suffix = next((ext for ext, value in MIMES.items() if value == mime), None)
+    if not suffix:
+        raise BadRequest("Unsupported image format.")
+    store = app.autosave.store
+    key = store.register(req.str_query("name", max_len=255) or "Image"+suffix, req.bytes(LIMIT), alt)
+    ids = store.insert(app.document, slide, [key], alt=alt)
     app.show = None
-    return {**app.state(slide), "selected_object": eid}
+    return {**app.state(slide), "selected_object": ids[0]}
+
+
+@route("GET", "uploads", locked=False)
+def uploads(app, req):
+    return app.autosave.store.entries()
+
+
+@route("POST", "uploads", locked=False)
+def upload(app, req):
+    key = app.autosave.store.register(req.str_query("name", max_len=255), req.bytes(LIMIT),
+                                      req.str_query("alt", max_len=2000))
+    return {"id": key}
+
+
+@route("GET", "uploads/{asset_id}", locked=False)
+def thumbnail(app, req):
+    mime, raw = app.autosave.store.thumbnail(req.params["asset_id"])
+    return Response(200, raw, mime, {"Cache-Control": "private, max-age=1800",
+                                    "Content-Security-Policy": "default-src 'none'; sandbox"})
+
+
+@route("POST", "uploads/manage", locked=False)
+def manage_upload(app, req):
+    app.autosave.store.manage(req.json())
+    return {"ok": True}
+
+
+@route("POST", "uploads/insert")
+def insert_uploads(app, req):
+    data = req.json()
+    app.check(data)
+    ids = app.autosave.store.insert(app.document, data["slide"], data["ids"], data.get("x"), data.get("y"))
+    app.show = None
+    return {**app.state(data["slide"]), "selected_objects": ids}
+
+
+@route("GET", "save")
+def save_status(app, req):
+    return app.autosave.status()
+
+
+@route("POST", "save", locked=False)
+def checkpoint(app, req):
+    data = req.json()
+    with app.lock:
+        app.check(data)
+        name = app.document.title[:96] + ".spt"
+    raw = app.autosave.flush(data["generation"], True, data["revision"])
+    if not raw:
+        raise Conflict("The deck changed during saving.")
+    return file_response(raw, name, MIME_TYPE)
+
+
+@route("POST", "autosave")
+def preferences(app, req):
+    saver = app.autosave
+    saver.settings = {**DEFAULTS, **saver.store.prefs.update(req.json())}
+    saver.changed(True)
+    return saver.status()
+
+
+@route("GET", "recovery")
+def recovery_list(app, req):
+    return app.autosave.store.history(app.generation)
+
+
+@route("POST", "recovery")
+def recovery(app, req):
+    data = req.json()
+    app.check(data)
+    session = data["session"]
+    if session == app.generation:
+        raise BadRequest("The current session is still active.")
+    if data["action"] == "discard":
+        app.autosave.store.discard(session)
+        return {"ok": True}
+    if data["action"] not in {"manual", "recover"}:
+        raise BadRequest("Unknown recovery command.")
+    doc = app.autosave.store.recover(session, data["action"] == "manual", data.get("snapshot"))
+    doc.compile_slide(doc.query_slides(limit=1)[0]["id"], authored=True)
+    app.replace(doc)
+    return app.state()
 
 
 @route("GET", "sounds/{name}")
@@ -605,7 +689,16 @@ def control(app, req):
     return {**app.show.frame(presenter=data.get("view") == "presenter"), "show_id": app.show_id}
 
 
-def make_server(document, *, token, port=0, data_dir=None, client_dir=None, assistant=None):
+class StudioServer(LocalServer):
+    def server_close(self):
+        super().server_close()
+        saver = self.app.autosave
+        if saver.timer:
+            saver.timer.cancel()
+        saver.flush(self.app.generation)
+
+
+def make_server(document, *, token, port=0, data_dir=None, client_dir=None, assistant=None, write_file=False):
     """``data_dir`` keeps the appearance settings between runs; without it they last as long as the process."""
     options = ServerOptions(
         token=token,
@@ -616,5 +709,5 @@ def make_server(document, *, token, port=0, data_dir=None, client_dir=None, assi
         max_body_bytes=8 * 1024 * 1024,
     )
     prefs = Prefs(Path(data_dir) / "preferences.json", APPEARANCE) if data_dir else None
-    studio = Studio(document, prefs, assistant or Assistant(data_dir), options.client_dir)
-    return LocalServer(studio, Identity("spt", "SLAI Presentation"), ROUTES, options)
+    studio = Studio(document, prefs, assistant or Assistant(data_dir), options.client_dir, data_dir, write_file)
+    return StudioServer(studio, Identity("spt", "SLAI Presentation"), ROUTES, options)
