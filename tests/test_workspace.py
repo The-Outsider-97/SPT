@@ -194,3 +194,47 @@ def test_demo_survives_roundtrip_and_exports():
     raw,_ = doc.to_pptx()
     with ZipFile(io.BytesIO(raw)) as archive:
         assert archive.testzip() is None
+        from xml.etree import ElementTree as ET
+        for name in archive.namelist():
+            if name.endswith((".xml",".rels",".svg")):
+                ET.fromstring(archive.read(name))
+        assert b"<a:custGeom>" in archive.read("ppt/slides/slide2.xml")
+
+
+def test_restart_after_process_exit_during_next_sqlite_write(tmp_path):
+    import subprocess
+    import sys
+
+    child = """
+import os, sys
+from pathlib import Path
+from applications.spt.server import Studio
+from src.utils.spt import SPTDocument
+app = Studio(SPTDocument.new("Pavilion"),data_dir=Path(sys.argv[1]))
+s=app.document.query_slides()[0]["id"]
+app.document.add_shape(s,dict(x=0,y=0,width=160,height=80),text="Committed")
+app.state()
+app.autosave.timer.join(10)
+assert app.autosave.saved == app.document.revision and app.autosave.stamp
+with app.autosave.store.db() as db:
+    db.execute("UPDATE snapshots SET source=?", (b"incomplete",))
+    os._exit(17)
+"""
+    result = subprocess.run([sys.executable,"-B","-c",child,str(tmp_path)],timeout=25)
+    assert result.returncode==17
+    store = Workspace(tmp_path)
+    row, = store.history()
+    restored = store.recover(row["session"])
+    s = restored.query_slides()[0]["id"]
+    assert restored.compile_slide(s)["commands"][0]["payload"]["paragraphs"][0]["runs"][0]["text"]=="Committed"
+
+
+def test_recovery_settings_are_local_and_retained(tmp_path):
+    app = Studio(SPTDocument.new(),data_dir=tmp_path)
+    assert app.autosave.settings["interval"] == 60
+    for interval in (30,60,300,600,900,1800,3600):
+        app.autosave.store.prefs.update(dict(interval=interval,enabled=False,retention=8,startup=False))
+        other = Studio(SPTDocument.new(),data_dir=tmp_path)
+        assert other.autosave.settings == dict(interval=interval,enabled=False,retention=8,startup=False)
+    assert app.document.inspect()["assets"]==0
+    assert not app.autosave.store.history()

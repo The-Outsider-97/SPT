@@ -14,8 +14,8 @@ from src.utils.spt import SPTDocument
 
 
 @contextmanager
-def serve(root):
-    server = make_server(SPTDocument.new(), token="spt-browser-test", data_dir=root)
+def serve(root, doc=None):
+    server = make_server(doc or SPTDocument.new(), token="spt-browser-test", data_dir=root)
     thread = Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
@@ -37,8 +37,11 @@ def run():
         example = SPTDocument.open(app/"examples"/"authoring-motion.spt")
         html,_,_ = share.build(example,"web",options={},client_dir=app/"dist")
         (root/"courtyard.html").write_bytes(html)
-        for stage in ("author","restart","web"):
-            with serve(root) as url:
+        show = SPTDocument.from_bytes(example.dumps())
+        show.apply([dict(op="update_slide",slide_id=show.query_slides()[0]["id"],
+                         updates={"notes":["Presenter-only notes"]})])
+        for stage in ("show","author","restart","web"):
+            with serve(root, show if stage == "show" else None) as url:
                 subprocess.run(["node", str(Path(__file__).with_suffix(".cjs")), url, str(root), stage],
                                check=True, timeout=100, env=os.environ.copy())
 

@@ -31,7 +31,8 @@ FORMATS = {
         False,
         [
             "Object effects and motion paths",
-            "SDRW is exported as static vector artwork. Advanced text layout and shape outlines may differ.",
+            "SDRW uses static vector artwork. SVG support and text layout vary by reader.",
+            "WebP and BMP use their first frame as PNG.",
             "Sound effects and background music",
             "Flip and Spin transitions",
         ],

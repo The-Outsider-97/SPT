@@ -391,7 +391,7 @@ function insertImage() {
                         throw Error("Choose a picture and describe it.");
                     await edit();
                     const entry = await api.upload("/uploads" + queryString({ name: picked.name, alt: alt.value }), picked);
-                    const next = await api.post("/uploads/insert", { ...version(), slide: model.slide.id, ids: [entry.id] });
+                    const next = await api.post("/uploads/insert", { ...version(), slide: model.slide.id, ids: [entry.id], alt: alt.value.trim() });
                     assets.refresh();
                     resetSelection(next.selected_objects);
                     render(next);

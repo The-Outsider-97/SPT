@@ -10,7 +10,7 @@ import type { Line } from "./snap.js";
 const $ = (id:string)=>document.getElementById(id) as HTMLInputElement;
 const select = (id:string)=>document.getElementById(id) as HTMLSelectElement;
 const n=(id:string)=>Number($(id).value);
-const close=(a:number,b:number)=>Math.abs(a-b)<.00001;
+const close=(a:number,b:number)=>Math.abs(a-b)<=.00005;
 const round=(a:number)=>Number(a.toFixed(5));
 const axes=["x","y","width","height","scale_x","scale_y","rotation","pivot_x","pivot_y","opacity"];
 const lettering=["font_size","font_weight","font_family","text_color","italic","underline","strike","letter_spacing","line_spacing","paragraph_spacing"];
@@ -61,7 +61,7 @@ export function timeline(editor:Editor, finish:()=>void, stopFX:()=>void, lines:
     cancelAnimationFrame(raf); playing=false; seq++;
   }
   function reset() {
-    stop(); vertex.finish(); displayed=undefined; record.checked=false; position(0);
+    stop(); vertex.finish(); displayed=undefined; record.checked=false; draft=""; position(0);
     panel.classList.remove("recording");
   }
   function hide() { reset(); panel.hidden=true; editor.redraw(); }
@@ -109,7 +109,8 @@ export function timeline(editor:Editor, finish:()=>void, stopFX:()=>void, lines:
       $("curveCoords").value=(current?.curve || t.curve || [.25,.1,.25,1]).join(",");
     }
     curve();
-    const val=k?.value ?? (item?base(item,p,command()):"");
+    let val=k?.value ?? (item?base(item,p,command()):"");
+    if (item && !k && t?.relative && typeof val==="number") val=round(val-base(item,p));
     key.disabled=geometry || !can;
     if (draft!==identity()) {
     key.type=geometry || /color|font_family|italic|underline|strike/.test(p)?"text":"number";
@@ -213,7 +214,8 @@ export function timeline(editor:Editor, finish:()=>void, stopFX:()=>void, lines:
     if (slide!==editor.model.slide.id || target!==id) {
       reset(); slide=editor.model.slide.id;target=id;previous="";
       const properties=[...axes];
-      if(item?.kind==="shape") properties.push("fill_color","stroke_color","stroke_width","corner_radius");
+      if(item?.kind==="shape" || (item?.kind==="sdrw" && outlineOf(item))) properties.push("fill_color","stroke_color","stroke_width");
+      if(item?.kind==="shape" && item.payload.shape==="rectangle" && !item.payload.geometry) properties.push("corner_radius");
       if(item && ["shape","text"].includes(item.kind)) properties.push(...lettering);
       if(item && outlineOf(item)) properties.push("geometry");
       prop.replaceChildren(...properties.map(k=>new Option(k.replaceAll("_"," "),k)));
@@ -253,26 +255,31 @@ export function timeline(editor:Editor, finish:()=>void, stopFX:()=>void, lines:
         list.push(t);
       }
       if(p===prop.value || implicit) timing(t);
-      const offset=round((time-start(t))/(t.duration||1));
+      const offset=Number(((time-start(t))/(t.duration||1)).toFixed(9));
       if(offset<0 || offset>1) throw Error("Set a time within this track, or extend its duration.");
-      const index=t.keyframes!.findIndex(f=>close(f.offset,offset));
+      const index=t.keyframes!.findIndex(f=>Math.abs(f.offset-offset)<1e-8 || close(at(t!,f),time));
       const next=frame(value,offset);
-      if(index<0) t.keyframes!.push(next); else t.keyframes![index]=next;
+      if(index<0) t.keyframes!.push(next); else t.keyframes![index]={...next,offset:t.keyframes![index].offset};
       t.keyframes!.sort((a,b)=>a.offset-b.offset);
     }
     return [...ops,sequence(list)];
   }
   async function apply(values:Record<string,any>) {
-    try { await editor.edit(operations(values)); }
+    try { const changes=operations(values); draft=""; await editor.edit(changes); }
     catch(e) { msg(String(e)); }
   }
   /** Convert ordinary canvas gestures and inspector edits to keys before the transaction is sent. */
   function capture(ops:Op[]):Op[] {
     if (!recording() || !ops.length || ops.some(o=>o.op==="set_animation_sequence")) return ops;
     const c=command(), item=single();
-    if (!c || !item) return ops;
-    const values:Record<string,any>={}, keep:Op[]=[];
-    const current=(p:string)=>selected(find(p))?.value ?? base(item,p,c);
+    if (!c || !item) throw Error("Select one object to edit keyframes.");
+    const values:Record<string,any>={};
+    const current=(p:string)=>{
+      const t=find(p), key=selected(t);
+      if (key) return key.value;
+      const value=base(item,p,c);
+      return t?.relative ? value-base(item,p) : value;
+    };
     for(const op of ops) {
       const o=op as any;
       if (o.op==="arrange_elements" && o.mode==="move" && o.element_ids.length===1 && o.element_ids[0]===item.id) {
@@ -295,7 +302,7 @@ export function timeline(editor:Editor, finish:()=>void, stopFX:()=>void, lines:
       } else if (o.op==="set_text") throw Error("Exit keyframe editing to change the words.");
       else throw Error("Turn off recording before editing the base slide.");
     }
-    return Object.keys(values).length?[...keep,...operations(values)]:keep;
+    return Object.keys(values).length?operations(values):[];
   }
   async function changeKey(t:Track,k:Key,when?:number,copy=false) {
     const list=structuredClone(tracks());
@@ -306,7 +313,7 @@ export function timeline(editor:Editor, finish:()=>void, stopFX:()=>void, lines:
       else if (i===0 || i===frames.length-1) {msg("Keep endpoint keys. Delete an interior key or remove the track in Animation sequence.");return;}
       else frames.splice(i,1);
     } else {
-      const offset=round((when-start(t))/(t.duration??1));
+      const offset=Number(((when-start(t))/(t.duration??1)).toFixed(9));
       if (offset<=0 || offset>=1 || frames.some(f=>close(f.offset,offset))) {rows();msg("Choose a free time between the end keys.");return;}
       if (!copy) frames.splice(i,1);
       frames.push({...k,offset});frames.sort((a,b)=>a.offset-b.offset);

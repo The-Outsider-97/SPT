@@ -18,6 +18,7 @@ from .server import make_server
 ROOT = Path(__file__).parent
 TITLE = "SLAI Presentation"
 DEFAULT_PORT = 8772
+PILLOW = ("Pillow", "PIL", "9.0", "validating pictures and making thumbnails")
 JSONSCHEMA = ("jsonschema", "jsonschema", "4.0", "reading and writing .spt files")
 
 
@@ -26,6 +27,7 @@ def findings(client_dir, slai_root):
     return [
         startup.check_python(root, TITLE),
         startup.check_dependency(JSONSCHEMA, TITLE, required=True),
+        startup.check_dependency(PILLOW, TITLE, required=False),
         startup.check_slai(root, TITLE, required=True),
         startup.check_client(ROOT, client_dir),
     ]

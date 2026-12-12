@@ -23,6 +23,7 @@ from applications.tools.storage import Pref, Prefs
 from src.utils.presentation_formats.spt_embeds import audio_type
 from src.utils.presentation_formats.spt_effects import catalog
 from src.utils.presentation_formats.spt_timeline import preview_plan
+from src.utils.presentation_formats.spt_types import DEFAULT_LIMITS
 from math import ceil, isfinite
 from src.utils.spt import MIME_TYPE, ConflictError, SPTDocument, SPTError
 
@@ -41,7 +42,7 @@ APPEARANCE = {
     "motion": Pref(str, allowed=("system", "reduce")),
 }
 UPLOAD_LIMIT = 64 * 1024 * 1024
-MOTION_FRAMES = 1800  # a preview stops after a minute
+MOTION_FRAMES = 1800  # longer previews use fewer samples per second
 ROUTES = Router()
 
 
@@ -203,7 +204,7 @@ def motion(app, req):
 @route("POST", "open")
 def open_file(app, req):
     app.check(req.query)
-    document = SPTDocument.from_bytes(req.bytes(UPLOAD_LIMIT))
+    document = SPTDocument.from_bytes(req.bytes(DEFAULT_LIMITS.max_archive_bytes))
     # Compile before replacing the current deck so a failed preview preserves work.
     document.compile_slide(document.query_slides(limit=1)[0]["id"], authored=True)
     app.replace(document)
@@ -278,7 +279,10 @@ def manage_upload(app, req):
 def insert_uploads(app, req):
     data = req.json()
     app.check(data)
-    ids = app.autosave.store.insert(app.document, data["slide"], data["ids"], data.get("x"), data.get("y"))
+    alt = data.get("alt")
+    if alt is not None and (not isinstance(alt, str) or not alt.strip() or len(alt) > 2000):
+        raise BadRequest("Describe the selected picture in at most 2,000 characters.")
+    ids = app.autosave.store.insert(app.document, data["slide"], data["ids"], data.get("x"), data.get("y"), alt)
     app.show = None
     return {**app.state(data["slide"]), "selected_objects": ids}
 
