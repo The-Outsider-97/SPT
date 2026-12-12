@@ -1,1 +1,130 @@
-# SPT
+# SLAI Presentation
+
+Open, edit and present native `.spt` decks in a local browser. Run the editable three-slide courtyard review from the SLAI v2.5 repository root.
+
+```powershell
+python -m applications.spt --demo
+```
+
+Use `python -m applications.spt` for a blank deck, or `python -m applications.spt "C:\Projects\review.spt"` to open a file. The editor uses the Python standard library, SLAI’s shared local server and the existing `jsonschema` dependency. The browser assets ship with the checkout.
+
+The Assistant tab uses SLAI agents, so start SPT with SLAI’s own Python environment, from the SLAI folder:
+
+```powershell
+venv\Scripts\python.exe -m applications.spt
+```
+
+Editing and presenting work with any Python that has `jsonschema`. An agent that cannot load says why; the rest keeps working.
+
+| Option | What it does |
+|---|---|
+| `--check` | Reports whether Python, `jsonschema`, SLAI and the built web client are in place and loads each agent SPT uses, then stops. |
+| `--build` | Rebuilds the web client from `src/client` first. Needs Node.js and TypeScript. |
+| `--port` | SPT uses 8772, or a free port if that one is busy. |
+| `--data-dir`, `--no-browser` | The same as in other SLAI applications. |
+
+## The screen
+
+SPT uses SLAI Writer’s layout, built from the shared kit in `applications/tools/web` (see its README).
+
+| Place | What is there |
+|---|---|
+| Top bar | Menu (New, Open, Save, Share, Print, Present, Settings, shortcuts), Save, Undo, Redo, the slide selector, the presentation name (click to rename), **Share**, **Present** and the light/dark switch. |
+| Ribbon | **Home** (slide, insert, group and stacking actions), **Design** (title, size, background), **Transition**, **Sound**, **Slide show**, **View** (grid, snap lines, margins) and **Assistant** (SLAI agents). |
+| Left panel | Slide thumbnails (drag to reorder, right-click for the slide menu) and the add-slide button. |
+| Right panel | **Assistant**, **Slide**, **Objects**, **Arrange selection** and **Animation sequence**. |
+| Status bar | Slide number, size, messages, preview from this slide, fit and zoom. |
+
+A change applies as soon as you leave a field or pick a value; there are no Apply buttons.
+
+## Try a branching review
+
+1. Open the example and choose **Present**. The first slide introduces two courtyard routes.
+2. Press **Right** once to reveal **Explore the entrance**. Click the text or use **Tab**, then **Enter**, to visit the hidden entrance detail.
+3. Press **Left** to return to the overview with its link already revealed. Press **Right** to reach the decision slide. Linear playback skips the hidden detail.
+4. Choose **Open audience window** and move that window to the audience display. The presenter sees notes and cue counts. The audience sees the current slide. Use **B** for a black screen and **Esc** to end the show.
+
+The same native file can be opened through **Menu → Open**. [Download the courtyard review](examples/courtyard-review.spt)
+
+## Authoring controls
+
+| Task | In the editor |
+|---|---|
+| Structure a deck | Drag a thumbnail up or down to move its slide. Right-click it for **Cut**, **Copy**, **Copy its contents**, **Paste**, **Duplicate**, **Rename…**, **Hide** and **Delete**. Deleting a slide also removes links that pointed to it; Undo restores both. A hidden slide is still reachable through a link or the presenter’s slide picker. |
+| Move content between slides | Select objects and use Ctrl+C, Ctrl+X and Ctrl+V, or the right-click menu on the slide. **Copy its contents** takes everything on a slide at once. Pasted objects bring their pictures and effects, also into another deck opened afterwards. |
+| Set the canvas | Open the **Design** tab to rename the deck and set width and height in points. Resizing keeps object coordinates and sizes. |
+| Compose a slide | Insert text, a rectangle, ellipse, triangle, or a PNG, JPEG or GIF image. Add a description when inserting an image. Set text size, object color, names and alt text in the **Objects** panel, and the slide background on the **Design** tab. |
+| Resize and position | Drag an object to move it and drag a square handle to resize it. Pictures keep their proportions; **Shift** frees them (and locks them for other objects). **Alt** ignores the grid and snap lines. X, Y, width and height can also be typed. Arrow keys move the selection by 1 point, or 10 with Shift. |
+| Turn an object | Select an object, several objects or a group and drag the round handle above them (below, when the top is off the slide). The object turns about its middle, a selection about the middle of the whole selection. The angle shows while you drag; **Shift** turns in steps of 15°, and 0°, 90°, 180° and 270° pull a little (**Alt** is exact). You can also type the angle in **Rotation (°)** in the Objects panel. Alignment treats a turned object by the space it covers. |
+| Arrange a selection | Shift-click objects, drag a box around them from an empty part of the slide, or use the multiple-selection list. Align a single object to the slide, align several to their combined bounds, or distribute three or more with equal gaps. Alignment works on unlocked, axis-aligned, unscaled top-level objects; a group moves as one. |
+| Group objects | Select two or more and press **Ctrl+G**, **Group** on the Home tab, or **Group** in the right-click menu. A click selects the whole group, which moves, resizes from its corners, copies and aligns as one. Double-click to work on one member. **Ctrl+Shift+G** or **Ungroup** separates them. A new effect goes to every member; spin and grow turn each member around its own centre. Grouping a group with another object makes one group. |
+| Move several objects at once | Select them, or their group, and choose **Motion path**: they travel the same route at the same time. For effects or different routes, tick **Same time as the one above** in **Animation sequence**. |
+| Snap lines | While you drag or resize, an object snaps to the horizontal and vertical centre of the slide and to the margins. The line is light red when the object's centre is on it and orange-yellow when an edge is. Hold **Alt** to move freely, or untick **Snap to centre and margins** on the **View** tab. Path points snap too. |
+| Margins | On the **View** tab, tick **Show margins**, then type Top, Bottom, Left and Right in points, or drag a dashed line on an empty part of the slide. One set applies to all slides and is saved in the file. Margins never appear in the show or in copies. |
+| Add effects | Select one or more objects and open **Animation sequence**. Entrances: appear, fade, fly in from four sides, float, zoom, grow and turn, rotate, spiral, drop, spring, slide in and settle, bounce, wipe. Emphasis: pulse, heartbeat, grow, shrink, spin, turn a quarter or half, teeter, swing, jelly, tada, jump, shake, flash, dim, change fill color. Exits: the matching ways out. Choose when each starts, its duration, delay, movement (even, slow start or end, overshoot, wind up, bounce, spring) and how many times it repeats; reorder, retime or remove it. **Preview effects** plays them on the editing slide. |
+| Choose a transition | On the **Transition** tab: fade, fade through black, push, cover, uncover, wipe, split, blinds, flip, circle, diamond, clock, dissolve, zoom or spin. **Preview** plays it; **Apply to all slides** copies it to the whole deck. |
+| Crop a picture | Select it and choose **Crop** (or double-click it; double-clicking a text edits it). Drag the black handles, drag inside to move the cut, then **Done** or Enter. Esc cancels. The whole picture stays in the file, so **Show whole picture** brings it back. |
+| Move an object along a path | Select it (or several, or a group) and choose **Motion path**. Its place on the slide is point 1. Drag the object to point 2, then onwards for more points; drag a numbered marker to adjust a point, or drag the dashed route to add a point in the middle of a leg. In the **Motion path** panel each leg has its seconds, how long to **wait** there and its **movement** (even, slow start, slow end, slow start and end, overshoot, wind up, bounce, spring); one box sets every leg. **Route** is straight or a smooth curve through the points. **Turning** keeps the object's angle, turns it to follow the route (say which side is its front), or sets an angle at each point. **Repeat** runs the path several times and **Come back the same way** adds the return trip. Choose how the path starts and its delay, then **Preview** and **Done**. |
+| Add sound | **Sound** tab: background music for the whole show (MP3, WAV, OGG or M4A; volume and repeat), and a sound for when a slide appears. In **Animation sequence**, each effect and path has its own **Sound**. Built-in sounds: click, pop, ding, chime, whoosh, rise, drum roll and applause. With an audience window open, sound plays there. If the browser holds sound back, that window shows **Turn on sound**. |
+| Share a copy | **Share** offers .spt, PDF (optional password), PowerPoint, a self-playing web page, PNG pictures and a text outline, each listing what it does not keep. Download it, or choose where to save it. Where the browser supports it, **Send with Windows share…** passes the file on. **Print…** prints one slide per page. |
+| Add a branch | Select an object and set **Link to slide**. Links use slide IDs and survive reordering. |
+| Present | **Present** or **F5** starts at the first visible slide, **From this slide** or **Shift+F5** at the current one. **Reduce motion** keeps the order of reveals. |
+| Save and recover an edit | Use Undo/Redo, or save with Ctrl/Cmd+S. Saving also applies a field you are still typing in. **Save .spt** downloads the current native deck. Edits live in the running process until downloaded. |
+
+A deck that uses the newer transitions, the movement effects, motion paths, the bounce, spring and overshoot movements, cropping or sound records that in the file, so an older SPT says it cannot open it rather than showing it wrongly. Decks without them are written as before.
+
+## The Assistant
+
+Agents load the first time you use them, which can take a minute, and run on this computer. They read and propose. The deck changes only when you press a button on a proposal, and each change is one Undo step.
+
+| Button | Agent | What happens |
+|---|---|---|
+| **Slides from a document** | Reader Agent | Reads a `.docx`, `.pdf`, `.md`, `.txt` or `.html` file and lists the slides it would make, from headings and lists. Untick any, then **Add slides**. Long paragraphs show their first sentence and keep the full text in the speaker notes. Nothing is summarised or rewritten. A scanned PDF has no text to read. Word headings arrive as plain lines, so check the proposed split. |
+| **Spelling and grammar** | Language Agent spell checker, NLP engine and grammar processor, inside SLAI Writer’s checking layer | Checks titles, slide text and speaker notes in English or Dutch (Dutch uses Writer’s dictionary and rules only). Click a suggestion to apply it, or **Ignore** the word. The first suggestion is not always the right one, so the bulk button only covers findings with a single suggestion. |
+| **Privacy check** | Privacy Agent | Lists email addresses, phone numbers, identity and card numbers, network addresses and mentions of sensitive subjects, with a link to each slide. Names can be missed and pictures are not read. It reports; it does not change the text. |
+| **Agent changes** | Provenance Agent | Shows what was added or corrected from agent proposals and whether that record is intact. The record is `agent_changes.jsonl` in SPT’s data folder; the agent also mirrors each entry into SLAI’s provenance store (`data/provenance/provenance_store.json`). |
+
+Proofreading needs `applications/slai_writer`, whose checking layer is reused here without changing Writer.
+
+Not included, and why:
+
+| Left out | Reason |
+|---|---|
+| Rewrite, summarise, translate (Language Agent’s LANTRA model) | Tried on checkpoint `lantra_20261013T231832Z` on CPU: it returned fragments such as “the air air”. Worth another look after more training. |
+| Safety Agent | In a trial without its security model it allowed an obvious phishing address, so a “safe” result would mislead. |
+| Knowledge Agent | Its search index accepts public documents only. |
+
+Speaker notes are part of the saved file. The audience window omits them from its frame response and screen. Both windows run under the same local user session. Rich runs and paragraphs remain native data. The plain-text editor preserves formatting on unchanged text around an edit. Tables have a basic display view. Unsupported visual objects, including charts and native model embeds, receive a labeled placeholder in the browser.
+
+## Comparison with Microsoft PowerPoint
+
+The comparison uses this editor and player on SLAI v2.5 and Microsoft’s documentation for PowerPoint for Microsoft 365 on Windows. The rows describe individual tasks. They make no claim about completion time, user preference, or visual equivalence between applications.
+
+| Workflow | SPT on SLAI v2.5 | PowerPoint for Microsoft 365 |
+|---|---|---|
+| Arrange a design review | Thumbnails, object list, numerical coordinates, an adjustable grid, box selection, grouping, snap lines to the slide centre and margins, margin lines, stacking order, alignment and equal gaps. | Supports multi-object alignment and distribution, visible gridlines, fixed guides and smart guides while dragging. [Microsoft guide](https://support.microsoft.com/en-us/powerpoint/training/guides-for-arranging-things-on-a-slide) |
+| Reveal content in stages | 45 entrance, emphasis and exit effects and multi-point motion paths (curved, turning, repeating), with trigger, delay, duration, movement, repeat, order, sound and an in-editor preview. 15 slide transitions. | Supports click, with-previous and after-previous starts, timing and order, with a broader library of entrance, exit, motion and emphasis effects. [Microsoft guide](https://support.microsoft.com/en-us/powerpoint/training/animate-text-or-objects) |
+| Take a question or detour | Text or shapes can link to a specific slide, including a hidden detail. Back restores the actual branch point and previous cue state. Actions are declarative internal destinations. | Action buttons can target specific slides, other presentations or web pages, among other actions. [Microsoft guide](https://support.microsoft.com/en-us/powerpoint/add-commands-to-your-presentation-with-action-buttons) |
+| Deliver on two displays | Synchronized local presenter and audience windows, private on-screen notes, slide and cue count, pause, blank, slide picker and keyboard-accessible links. | Presenter View provides private notes, current and next-slide previews, and a slide navigator. Windows slideshow shortcuts include next, previous, black screen and End Show. [Presenter View](https://support.microsoft.com/en-gb/powerpoint/training/use-presenter-view-in-powerpoint) · [Keyboard controls](https://support.microsoft.com/en-us/accessibility/powerpoint/use-keyboard-shortcuts-to-deliver-powerpoint-presentations) |
+| Exchange or jointly edit a file | Editable native `.spt`, and copies as PDF, PowerPoint, web page, pictures and text. The PowerPoint copy keeps text, shapes, pictures, notes, links and most transitions; it leaves out animations, motion paths and sound. PPTX import and live co-authoring are open gaps. | Uses `.pptx`, supports PDF and other export formats, and supports concurrent editing of files stored on OneDrive or SharePoint. [Supported formats](https://support.microsoft.com/en-us/powerpoint/file-formats-that-are-supported-in-powerpoint) · [Co-authoring](https://support.microsoft.com/en-us/powerpoint/work-together-on-powerpoint-presentations) |
+
+Use SPT when the deliverable is an editable SLAI presentation with native objects, ordered interactions and agent-readable structure. A recipient can be sent an editable PowerPoint copy, without the animations and sound; changes made there do not come back into the `.spt` file.
+
+## Format and tests
+
+The presentation facade exposes the same edit operations and a clock-injectable `start_show()` session to Python callers. Playback and navigation leave the saved document revision untouched. [Native SPT API and package contract](../../src/utils/presentation_formats/README.md)
+
+Run `python -m pytest -q tests/presentation_formats applications/tools/tests/test_server.py`. The two-screen and editor workflow tests use Playwright and Chromium when available. They exercise the HTTP launch surface, downloadable native bytes, cue navigation and audience rendering. The fixed legacy fixture was written by the original SPT implementation on release commit `03b54343b802b33407d0a7a2e67e34c3881fb4eb`.
+
+### Verification on 12 December 2026
+
+Checked after turning objects with the mouse and the richer motion paths and effects were added.
+
+| Where and command | Result |
+|---|---|
+| Linux VM on the author's Windows PC: `python -m pytest -q -c /dev/null --rootdir=tests/presentation_formats --confcutdir=tests/presentation_formats tests/presentation_formats` | 135 passed, 4 browser workflows skipped (Playwright is not installed there). |
+| Same machine: `applications/tools/tests/test_server.py`, and `tsc -p tsconfig.json` in `applications/spt` and `applications/tools` | 20 passed, no type errors. |
+| Separate Linux workspace, Python 3.13.18, headless Chromium: `tests/presentation_formats` | 138 passed, 1 failed: the byte-for-byte legacy fixture, whose compressed bytes differ with that machine’s zlib. It passes on the author’s PC. |
+| Same workspace, headless Chromium: turning one object and a group, a curved turning repeating path with its own movement per leg, adding a point by dragging the route, effects with movement and repeat, and again grouping, snap lines, margins, crop, sound, sharing and presenting | Worked. |
+
+Not run: native Windows Python and browser, the agents inside SLAI’s own `venv`, and the whole repository suite.

@@ -1,0 +1,51 @@
+/** What the editor's modules share: the shape of the server's state and the handful of actions they all use. */
+import type { createClient } from "./kit.js";
+import type { Scene } from "./scene.js";
+import type { Margins } from "./snap.js";
+
+export interface Sound { asset_id: string; volume: number }
+export interface Music extends Sound { loop: boolean }
+/** The recipe a motion path is sampled from, when it is more than straight legs at one easing (see spt_motion.py). */
+export interface Motion {
+  points: { x: number; y: number; duration: number; easing: string; wait: number; turn?: number }[];
+  shape: string; orient: string; face: number; back: boolean; repeat: number;
+}
+export interface Track { sound?: Sound; motion?: Motion; repeat?: number; easing?: string; id: string; target_id: string; property: string; effect?: string; order?: number; trigger?: string; duration?: number; delay?: number; keyframes?: { offset: number; value: unknown }[] }
+export interface Item {
+  id: string; kind: string; name: string; locked: boolean; parent_id?: string | null; payload: any; style: any;
+  /** The editor's own note of the group an object belongs to, for groups whose members keep slide coordinates. */
+  group?: string; groupName?: string; visible?: boolean; transform?: { rotation: number; skew_x: number; skew_y: number; scale_x: number; scale_y: number };
+  bounds: { x: number; y: number; width: number; height: number };
+  accessibility: { alt_text?: string | null }; action?: { slide_id?: string } | null;
+}
+export interface SlideRef { id: string; title: string; hidden: boolean }
+export interface Slide extends SlideRef {
+  transition: { kind: string; duration: number; direction?: string; sound?: Sound }; background: any; notes: any[];
+  elements: Item[]; object_ids: string[]; timeline: { tracks: Track[] };
+}
+export interface State {
+  generation: string; revision: number; title: string; slides: SlideRef[]; history: { undo: boolean; redo: boolean };
+  music: Music | null; sounds: Record<string, string>; margins: Margins | null;
+  slide: Slide; scene: Scene; clipboard?: { kind: "slide" | "elements"; label: string } | null;
+  selected_object?: string; selected_objects?: string[];
+}
+export type Op = Record<string, unknown>;
+
+export interface Editor {
+  readonly model: State;
+  api: ReturnType<typeof createClient>;
+  surface: SVGSVGElement;
+  selection: Set<string>;
+  chosen(): Item[];
+  version(): { generation: string; revision: number };
+  /** Send the fields being typed plus `operations` as one revision. */
+  edit(operations?: Op[] | (() => Op[]), options?: { select_added_slide?: boolean }, ids?: string[]): Promise<void>;
+  /** Run after every edit already on its way; errors are shown and the screen refreshed. */
+  enqueue(task: () => Promise<void>): Promise<void>;
+  render(state: State): void;
+  select(ids: Iterable<string>): void;
+  paintSelection(): void;
+  redraw(): void;
+  message(text: string, error?: boolean): void;
+  switchTo(id: string): Promise<void>;
+}

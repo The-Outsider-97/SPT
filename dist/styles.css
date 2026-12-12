@@ -1,0 +1,133 @@
+/* SPT. The page chrome is SLAI Writer's, from /tools/shell.css; colours, buttons, fields, dialogs, menus and toasts come from
+   /tools/slai-ui.css. This file holds only what a presentation needs: the slide, the thumbnails, the notes and the show screen. */
+body { overflow: hidden; }
+
+.canvas-wrap { flex: 1; min-height: 0; display: grid; align-content: safe center; justify-content: safe center; grid-template-columns: 100%; padding: 1.2rem; overflow: auto; container-type: size; }
+/* "Fit": as wide as the workspace, but never taller than it. --ratio is the slide's width over its height. */
+.paper { width: min(100%, calc((100cqh) * var(--ratio, 1.7778))); height: auto; justify-self: center; display: block; touch-action: none; user-select: none; filter: drop-shadow(0 3px 10px rgba(0, 0, 0, .22)); }
+.paper.zoomed { width: var(--zoom); }
+.paper:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 0; }
+
+.notes { flex: none; border-top: 1px solid var(--e-line); background: var(--e-rail); padding: .4rem 1rem; }
+.notes summary { cursor: pointer; font-size: .82rem; font-weight: 600; }
+.notes textarea { margin-top: .4rem; min-height: 4rem; }
+
+#slideList { list-style: none; padding: 0; margin: 0; display: grid; gap: .6rem; align-content: start; }
+#slideList button { width: 100%; display: grid; gap: .3rem; padding: .35rem; border: 2px solid transparent; border-radius: 9px; background: transparent; color: inherit; text-align: left; font-size: .76rem; overflow-wrap: anywhere; }
+#slideList button:hover { background: var(--e-hover); }
+#slideList [aria-current="true"] { border-color: var(--accent); background: var(--accent-soft); }
+#slideList .thumb { width: 100%; aspect-ratio: 16 / 9; display: block; pointer-events: none; }
+
+#slideList li { cursor: grab; border-top: 3px solid transparent; border-bottom: 3px solid transparent; margin: -3px 0; }
+#slideList li button { cursor: pointer; }
+#slideList li.dragging { opacity: .45; }
+#slideList li.drop-before { border-top-color: var(--accent); }
+#slideList li.drop-after { border-bottom-color: var(--accent); }
+#slideList li.skipped .thumb { opacity: .4; }
+
+.handle { fill: #fff; stroke: #0c71d0; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+
+#formatPanel { --panel-w: 18rem; }
+.rsec .field { font-size: .78rem; color: var(--e-ink-2); font-weight: 600; }
+.rsec .field-row { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
+#objects { background-image: none; padding: .3rem; min-height: 6rem; }
+#tracks { list-style: none; padding: 0; margin: 0; }
+#tracks li { padding: .4rem 0; border-bottom: 1px solid var(--e-line); display: flex; flex-wrap: wrap; gap: .25rem; align-items: center; }
+#tracks li > div { flex: 1 0 100%; }
+
+#assistantOutput { font-size: .82rem; }
+#assistantOutput p { margin: 0; overflow-wrap: anywhere; }
+.assist-head { font-weight: 700; }
+.assist-error { color: var(--danger); }
+.assist-list { list-style: none; padding: 0; margin: 0; }
+.assist-list li { display: grid; gap: .25rem; padding: .55rem 0; border-bottom: 1px solid var(--e-line); }
+.assist-link { justify-self: start; border: 0; background: transparent; padding: 0; color: var(--accent-ink); font-weight: 600; text-decoration: underline; cursor: pointer; }
+.assist-outline { display: grid; gap: .2rem; max-height: 50vh; overflow: auto; }
+.assist-planned { display: flex; gap: .6rem; align-items: start; padding: .45rem; border-bottom: 1px solid var(--border); }
+.assist-planned > span { display: grid; gap: .15rem; min-width: 0; white-space: pre-line; overflow-wrap: anywhere; font-size: .86rem; }
+
+.object-hit { cursor: move; }
+.show-link { cursor: pointer; }
+.selection { pointer-events: none; fill: none; stroke: #0c71d0; stroke-width: 2; stroke-dasharray: 6 3; vector-effect: non-scaling-stroke; }
+.turn-handle { fill: #0c71d0; stroke: #fff; cursor: grab; }
+.turn-handle:active { cursor: grabbing; }
+.turn-stem { stroke: #0c71d0; stroke-width: 1; vector-effect: non-scaling-stroke; pointer-events: none; }
+.group-box { fill: none; stroke: #0c71d0; stroke-width: 1; vector-effect: non-scaling-stroke; pointer-events: none; }
+.marquee { fill: rgba(12, 113, 208, .12); stroke: #0c71d0; stroke-width: 1; vector-effect: non-scaling-stroke; pointer-events: none; }
+/* Snap lines: light red when the middle of an object is on the line, orange-yellow when an edge is. */
+.snap-line { stroke-width: 1.5; vector-effect: non-scaling-stroke; pointer-events: none; }
+.snap-line.core { stroke: #ff7b7b; }
+.snap-line.edge { stroke: #ffb000; }
+/* Margin lines as in SLAI Writer: grey dashes, with the distance shown while one is hovered or dragged. */
+.margin-line { stroke: #9a9a9a; stroke-width: 1; stroke-dasharray: 5 4; vector-effect: non-scaling-stroke; pointer-events: none; }
+.margin-readout { pointer-events: none; }
+.margin-readout rect { fill: #333; }
+.margin-readout text { fill: #fff; font-family: system-ui, sans-serif; font-weight: 600; text-anchor: middle; dominant-baseline: central; }
+.ribbon-panel input.margin-value:not([type="checkbox"]) { width: 4.2rem; }
+/* The Home tab has the most buttons: draw them closer on smaller windows so Crop and Motion path stay in view. */
+@media (max-width: 1500px) {
+  #tabHome .ribbon-group { padding: 0 5px; }
+  #tabHome .ribbon-controls { gap: 1px; }
+  #tabHome .rbtn { padding-inline: 4px; gap: 3px; }
+}
+.together { display: flex; gap: .35rem; align-items: center; flex: 1 0 100%; font-size: .78rem; }
+/* Slide content is the author's, so it does not follow the interface theme. */
+.slide-text, .slide-placeholder { height: 100%; width: 100%; overflow: hidden; overflow-wrap: anywhere; white-space: pre-wrap; line-height: 1.15; font-family: Arial, sans-serif; color: #172c25; }
+.slide-placeholder { color: #444; background: #e8e8e8; font-size: 15px; padding: 5px; }
+.slide-text p { margin: 0; }
+.slide-table { border-collapse: collapse; width: 100%; font-size: 14px; color: #172c25; }
+.slide-table td { border: 1px solid #777; padding: 3px; }
+
+/* On-slide tools: the instruction bar, cropping and motion paths. */
+.mode-bar { flex: none; display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; padding: .4rem 1rem; background: var(--accent-soft); border-bottom: 1px solid var(--e-line); font-size: .84rem; }
+.mode-bar[hidden] { display: none; }
+.crop-window { fill: transparent; stroke: #fff; stroke-width: 1.5; vector-effect: non-scaling-stroke; cursor: move; }
+.crop-handle { fill: #111; stroke: #fff; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.path-line { fill: none; stroke: #0c71d0; stroke-width: 2; stroke-dasharray: 7 4; vector-effect: non-scaling-stroke; pointer-events: none; }
+.path-ghost { opacity: .55; cursor: move; }
+.path-number-drag { cursor: move; }
+.path-badge { fill: #0c71d0; stroke: #fff; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.path-start { pointer-events: none; }
+.path-number { fill: #fff; font-family: Arial, sans-serif; font-weight: 700; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+#pathPoints { list-style: none; padding: 0; margin: 0; }
+#pathPoints li { display: flex; flex-wrap: wrap; gap: .35rem; align-items: center; padding: .4rem 0; border-bottom: 1px solid var(--e-line); }
+#pathPoints li > span { flex: 1 0 100%; }
+#pathPoints label { display: flex; gap: .3rem; align-items: center; }
+#pathPoints input { width: 5.5rem; }
+.rsec[hidden] { display: none; }
+.track-sound { display: flex; gap: .35rem; align-items: center; flex: 1 0 100%; }
+.track-sound select { flex: 1; min-width: 0; }
+.sound-name { max-width: 14rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .82rem; }
+
+/* ---------------------------------------------------------------- share and print */
+.share-info:empty, .share-result:empty { display: none; }
+#printRoot { display: none; }
+@media print {
+  html, body { overflow: visible; height: auto; margin: 0; background: #fff; }
+  body > * { display: none !important; }
+  body > #printRoot { display: block !important; }
+  #printRoot > svg { display: block; width: 100vw; height: 100vh; break-after: page; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  #printRoot > svg:last-child { break-after: auto; }
+}
+
+/* ---------------------------------------------------------------- show */
+.show { display: flex; flex-direction: column; height: 100vh; height: 100dvh; background: #000; }
+.show #stage { position: relative; display: grid; place-items: center; background: #000; color: #eee; min-height: 12rem; flex: 1; }
+#soundOn { position: absolute; right: .75rem; bottom: .75rem; z-index: 2; }
+#soundOn[hidden] { display: none; }
+#screen { position: absolute; inset: 0; width: 100%; height: 100%; }
+#endMessage { z-index: 1; pointer-events: none; }
+#console { background: var(--surface); color: var(--text); border-top: 2px solid #111; padding: .75rem 1rem; display: grid; gap: .5rem; max-height: 50vh; overflow: auto; }
+#console h1 { font-size: 1.2rem; }
+#console h2 { font-size: .9rem; }
+#console select { width: auto; max-width: 16rem; }
+#console a.btn { text-decoration: none; }
+#showNotes { white-space: pre-wrap; overflow: auto; max-height: 8rem; }
+#showStatus { color: var(--danger); }
+.show.audience { overflow: hidden; }
+#pathPoints { list-style: none; margin: 0; padding: 0; display: grid; gap: .5rem; }
+#pathPoints li { display: flex; flex-wrap: wrap; gap: .3rem .5rem; align-items: end; border: 1px solid var(--border); border-radius: 6px; padding: .4rem .5rem; }
+#pathPoints li > span:first-child { flex: 1 0 100%; font-weight: 600; font-size: .82rem; }
+#pathPoints label { display: grid; gap: .1rem; font-size: .72rem; }
+#pathPoints input[type="number"] { width: 4.4rem; }
+#pathPoints select { max-width: 11rem; }
