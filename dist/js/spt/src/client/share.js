@@ -43,7 +43,7 @@ async function picture(scene, type, assets) {
     canvas.getContext("2d").drawImage(image, 0, 0, px, py);
     return new Promise((resolve, reject) => canvas.toBlob((blob) => (blob ? resolve(blob) : reject(Error("A slide could not be drawn."))), type, 0.92));
 }
-export function sharing(editor) {
+export function sharing(editor, review) {
     let formats = [];
     async function scenes(hidden) {
         const wanted = editor.model.slides.filter((s) => hidden || !s.hidden);
@@ -99,6 +99,7 @@ export function sharing(editor) {
             body: [labelled("Format", kind), labelled("File name", name), passwordRow, notesRow, hiddenRow, labelled("Deliver", where), info, result],
             actions: [
                 { label: "Print…", run: async () => { await print(); return undefined; } },
+                { label: "Review deck", run: () => { queueMicrotask(review); return true; } },
                 {
                     label: "Create copy", kind: "primary", run: async () => {
                         const format = chosen();

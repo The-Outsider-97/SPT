@@ -71,6 +71,7 @@
           <div class="ribbon-controls">
             <button class="rbtn" type="button" id="cropImage" data-glyph="cut">Crop</button>
             <button class="rbtn" type="button" id="openTimeline" data-glyph="play">Motion</button>
+            <button class="rbtn" type="button" id="createMorph">Morph to object</button>
             <button class="rbtn" type="button" id="motionPath" data-glyph="chevron-right">Motion path</button>
           </div>
           <span class="ribbon-label">Object</span>
@@ -101,6 +102,8 @@
         </div>
         <div class="ribbon-group">
           <div class="ribbon-controls">
+            <button class="rbtn" type="button" id="morphPairs">Morph pairs</button>
+            <button class="rbtn" type="button" id="linkMorph">Link morph target</button>
             <button class="rbtn" type="button" id="previewTransition" data-glyph="play">Preview</button>
             <button class="rbtn" type="button" id="transitionAll">Apply to all slides</button>
           </div>
@@ -170,6 +173,14 @@
       </div>
       <div class="ribbon-panel" id="tabAssistant" role="tabpanel" hidden>
         <div class="ribbon-group">
+          <div class="ribbon-controls">
+            <label>Scope <select id="reviewScope"><option value="deck">Whole deck</option><option value="slide">Current slide</option><option value="selection">Selected objects</option></select></label>
+            <button class="rbtn" type="button" id="reviewAll" data-glyph="check-circle" title="Check slides, privacy, spelling and grammar">Run all checks</button>
+            <button class="rbtn" type="button" id="slideChecks" data-glyph="layout">Slide checks</button>
+          </div>
+          <span class="ribbon-label">Review</span>
+        </div>
+        <div class="ribbon-group">
           <div class="ribbon-controls"><button class="rbtn" type="button" id="fromDocument" data-glyph="file">Slides from a document</button></div>
           <span class="ribbon-label">Reader Agent</span>
         </div>
@@ -185,8 +196,10 @@
           <span class="ribbon-label">Privacy Agent</span>
         </div>
         <div class="ribbon-group">
-          <div class="ribbon-controls"><button class="rbtn" type="button" id="agentChanges" data-glyph="history">Agent changes</button></div>
-          <span class="ribbon-label">Provenance Agent</span>
+          <div class="ribbon-controls"><button class="rbtn" type="button" id="agentChanges" data-glyph="history">Agent changes</button>
+            <button class="rbtn" type="button" id="agentStatus" data-glyph="list">Agent status</button>
+          </div>
+          <span class="ribbon-label">Activity</span>
         </div>
       </div>
     </nav>
@@ -245,7 +258,7 @@
             <label>Value <input id="timeKey" type="text"></label><input id="timeColor" type="color" aria-label="Key color" hidden>
             <button id="timeAdd">Set key</button><button id="timeDuplicate">Duplicate</button><button id="timeDelete">Delete key</button>
             <label>Move to (s)<input type="number" id="timeNew" min="0" step="0.01"></label><button id="timeMove">Move key</button>
-            <button id="timeSingle">Play track</button><button id="vertices">Vertices</button>
+            <button id="timeSingle">Play track</button><button type="button" id="timeMorph">Create Morph</button><button id="vertices">Vertices</button>
           </div>
           <details id="timeSettings"><summary>Timing, easing and anchors</summary>
             <div class="row">
@@ -414,6 +427,7 @@
             <div class="rbody">
               <button class="btn small" id="timelineField" type="button">Keyframe timeline</button>
               <ol id="tracks"></ol>
+              <button class="btn small" type="button" id="panelMorph">Create Morph</button>
               <button class="btn small" type="button" id="previewEffects">Preview effects</button>
               <form id="animationForm" class="rbody">
                 <label class="field">Effect<select id="effect"></select></label>

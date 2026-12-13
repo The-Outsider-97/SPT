@@ -48,7 +48,7 @@ def _blocks(text, suffix):
             joinable = False
             continue
         heading, bullet = HEADING.match(line), BULLET.match(raw)
-        following = next((x.strip() for x in lines[index + 1 :] if x.strip()), "")
+        following = next((lines[i].strip() for i in range(index + 1, len(lines)) if lines[i].strip()), "")
         previous = lines[index - 1].strip() if index else ""
         if heading:
             out.append(("heading", _plain(heading.group(1))))
@@ -84,7 +84,10 @@ def _height(line):
 def slides_from_text(text, suffix, fallback_title):
     """``([{title, lines, notes}], truncated)``."""
     sections = [[fallback_title, []]]
-    for kind, value in _blocks(text, suffix):
+    blocks = _blocks(text, suffix)
+    if not blocks:
+        return [], False
+    for kind, value in blocks:
         if kind == "heading":
             sections.append([value, []])
         else:
@@ -110,5 +113,9 @@ def slides_from_text(text, suffix, fallback_title):
                 page["notes"].append(value)
         for number, page in enumerate(pages, 1):
             suffix_ = f" ({number})" if number > 1 else ""
-            slides.append({"title": title[: 240] + suffix_, **page})
-    return slides[:MAX_SLIDES], len(slides) > MAX_SLIDES
+            if len(slides) >= MAX_SLIDES:
+                return slides, True
+            if len(title) > 240 and number == 1:
+                page["notes"].insert(0, title)
+            slides.append({"title": title[:240] + suffix_, **page})
+    return slides, False

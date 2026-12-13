@@ -2,6 +2,7 @@
 import { h, s } from "./kit.js";
 import { EASINGS } from "./path.js";
 import { display, type Scene, type Command, type Geometry } from "./scene.js";
+import { openMorph } from "./morph.js";
 import type { Editor, Key, Track, Op, Item } from "./types.js";
 import { outlineOf, vertices } from "./vertices.js";
 import { localPoint } from "./mode.js";
@@ -142,6 +143,10 @@ export function timeline(editor:Editor, finish:()=>void, stopFX:()=>void, lines:
         const row=h("div",{class:"time-track"});
         const play=h("button",{text:t.property.replaceAll("_"," "),type:"button",title:"Preview "+t.property});
         play.onclick=()=>void run(t.id,true);
+        if(t.morph) {
+          play.title="Preview morph · select a diamond to edit";
+          play.textContent="Morph → "+(editor.model.slide.elements.find(el=>el.id===t.morph!.to)?.name || "target");
+        }
         row.append(play);
         const lane=h("div",{class:"key-lane"});
         row.append(lane);
@@ -153,6 +158,7 @@ export function timeline(editor:Editor, finish:()=>void, stopFX:()=>void, lines:
             attrs:{"aria-label":t.property+" key "+when+" seconds"},css:{left:(100*when/Number(scrub.max))+"%"}});
           marker.onclick=()=>{
             if (moved) {moved=false;return;}
+            if(t.morph){void openMorph(editor,"object",t);return;}
             if(t.effect!=="keyframe") {void run(t.id,true);return;}
             vertex.finish(); editor.select([item.id]);editor.paintSelection();prop.value=t.property;
             record.checked=true; void seek(when,true);

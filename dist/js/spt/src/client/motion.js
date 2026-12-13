@@ -1,6 +1,7 @@
 /** Object effects and slide transitions: the Animation panel, the Transition tab's extras and their previews. */
 import { h, replace } from "./kit.js";
-import { display, draw } from "./scene.js";
+import { openMorph, preceding, reduced } from "./morph.js";
+import { display, frameReader, draw } from "./scene.js";
 import { TRANSITIONS, transitionFrame } from "./transitions.js";
 import { EASINGS } from "./path.js";
 const CATEGORIES = { entrance: "Entrance", emphasis: "Emphasis", exit: "Exit" };
@@ -30,6 +31,8 @@ export function motion(editor, options) {
     /** Tracks from other tools carry no effect name; a plain fade is still recognised. */
     function labelOf(t) {
         const fade = t.property === "opacity" && t.keyframes ? Number(t.keyframes[t.keyframes.length - 1].value) - Number(t.keyframes[0].value) : 0;
+        if (t.morph)
+            return "Morph → " + (editor.model.slide.elements.find(o => o.id === t.morph.to)?.name || "Object");
         if (t.effect === "path")
             return "Motion path";
         return effects.find((e) => e.name === t.effect)?.label ?? t.effect ?? (fade > 0 ? "Fade in" : fade < 0 ? "Fade out" : t.property);
@@ -76,16 +79,17 @@ export function motion(editor, options) {
             const head = group[0];
             const target = slide.elements.find((o) => o.id === head.target_id);
             const action = (text, label, run, disabled = false) => h("button", { class: "btn small ghost", type: "button", text, disabled, attrs: { "aria-label": label }, on: { click: run } });
-            return h("li", {}, h("div", { text: `${i + 1}. ${target?.name ?? "Object"} · ${labelOf(head)} · ${WHEN[head.trigger || "absolute"]}` }), action("↑", "Move effect earlier", () => void change(i, -1), i === 0), action("↓", "Move effect later", () => void change(i, 1), i === rows.length - 1), i ? together(i, head) : "", head.effect === "path" ? action("Edit path", "Edit motion path", () => options.editPath(head.target_id)) : action("Timing", "Timing", () => {
-                editing = head.id;
-                select("trigger").value = head.trigger || "absolute";
-                input("duration").value = String(head.duration ?? 1);
-                input("delay").value = String(head.delay ?? 0);
-                input("effectRepeat").value = String(head.repeat ?? 1);
-                select("effectEasing").value = "";
-                render();
-                select("trigger").focus();
-            }), action("Remove", "Remove effect", () => void change(i, 0)), options.soundFor(head));
+            return h("li", {}, h("div", { text: `${i + 1}. ${target?.name ?? "Object"} · ${labelOf(head)} · ${WHEN[head.trigger || "absolute"]}` }), action("↑", "Move effect earlier", () => void change(i, -1), i === 0), action("↓", "Move effect later", () => void change(i, 1), i === rows.length - 1), i ? together(i, head) : "", head.morph ? action("Edit morph", "Edit morph", () => void openMorph(editor, "object", head)) :
+                head.effect === "path" ? action("Edit path", "Edit motion path", () => options.editPath(head.target_id)) : action("Timing", "Timing", () => {
+                    editing = head.id;
+                    select("trigger").value = head.trigger || "absolute";
+                    input("duration").value = String(head.duration ?? 1);
+                    input("delay").value = String(head.delay ?? 0);
+                    input("effectRepeat").value = String(head.repeat ?? 1);
+                    select("effectEasing").value = "";
+                    render();
+                    select("trigger").focus();
+                }), action("Remove", "Remove effect", () => void change(i, 0)), options.soundFor(head));
         }));
         offer();
     }
@@ -141,7 +145,7 @@ export function motion(editor, options) {
         await editor.edit();
         await editor.enqueue(async () => {
             const base = editor.model.scene, id = editor.model.slide.id;
-            const result = await editor.api.get(`/previews/${id}/motion`, { ...editor.version(), reduce: input("reduce").checked });
+            const result = await editor.api.get(`/previews/${id}/motion`, { ...editor.version(), reduce: reduced() });
             const known = new Map(base.commands.map((c) => [c.id, c]));
             play((seconds) => {
                 if (editor.model.scene !== base)
@@ -161,9 +165,32 @@ export function motion(editor, options) {
             const model = editor.model, { kind, duration, direction } = model.slide.transition;
             if (kind === "cut")
                 return editor.message("This slide has no transition to preview.");
-            const before = model.slides[model.slides.findIndex((s) => s.id === model.slide.id) - 1];
+            const before = preceding(model);
+            if (kind === "morph" && !before)
+                return editor.message("Choose the source slide in Morph pairs to preview a branch.");
             const outgoing = before ? await editor.api.get("/previews/" + before.id, editor.version())
                 : { canvas: model.scene.canvas, background: { fill: "#000000" }, commands: [] };
+            if (kind === "morph") {
+                const sample = await editor.api.post("/previews/morph", { ...editor.version(), source: before.id,
+                    destination: model.slide.id, route: true, duration, options: model.slide.transition.morph || {} });
+                const read = frameReader(outgoing, model.scene);
+                if (sample.messages.length)
+                    editor.message("Fallback · " + sample.messages.join(" "));
+                else if (sample.matches?.reason)
+                    editor.message(sample.matches.reason);
+                let last = -1;
+                play(seconds => {
+                    if (editor.model !== model)
+                        return false;
+                    const u = reduced() ? 1 : Math.min(1, seconds / duration);
+                    const index = Math.round(u * (sample.frames.length - 1));
+                    if (last !== index)
+                        display(editor.surface, read(sample.frames[index]));
+                    last = index;
+                    return seconds < duration + .45;
+                });
+                return;
+            }
             const { width, height } = model.scene.canvas;
             play((seconds) => {
                 const p = seconds / Math.max(duration, 0.01);
@@ -179,7 +206,13 @@ export function motion(editor, options) {
     }
     function applyToAll() {
         void editor.edit();
-        return editor.edit(() => editor.model.slides.map((s) => ({ op: "set_transition", slide_id: s.id, transition: editor.model.slide.transition })));
+        return editor.edit(() => editor.model.slides.map((s) => {
+            const current = editor.model.slide.transition;
+            if (current.kind !== "morph" || s.id === editor.model.slide.id)
+                return { op: "set_transition", slide_id: s.id, transition: current };
+            const { links, exclude, anchors, poses, signature, ...shared } = current.morph || {};
+            return { op: "set_transition", slide_id: s.id, transition: { ...current, morph: shared } };
+        }));
     }
     function setUp(catalog) {
         effects = catalog;
@@ -191,6 +224,9 @@ export function motion(editor, options) {
         select("transition").addEventListener("change", offerDirection);
         $("animationForm").onsubmit = (e) => { e.preventDefault(); void submit(); };
         button("cancelTiming").onclick = () => { editing = null; render(); };
+        button("timeMorph").onclick = button("createMorph").onclick = button("panelMorph").onclick = () => void openMorph(editor);
+        button("morphPairs").onclick = () => void openMorph(editor, "route");
+        button("linkMorph").onclick = () => void openMorph(editor, "link");
         button("previewEffects").onclick = () => void previewEffects();
         button("previewTransition").onclick = () => void previewTransition();
         button("transitionAll").onclick = () => void applyToAll();

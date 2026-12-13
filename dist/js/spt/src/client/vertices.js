@@ -198,3 +198,30 @@ export function vertices(editor, current, lines, record, write) {
             paint();
         } };
 }
+export function correspondenceView(surface, contours, selected, pick, manual = false) {
+    surface.setAttribute("viewBox", "-8 -8 116 116");
+    const layer = s("g");
+    surface.replaceChildren(layer);
+    const runs = contours.map(points => "M" + points.map(([x, y]) => [100 * x, 100 * y].join(",")).join(" "));
+    layer.append(s("path", { attrs: { d: runs.join(" "), stroke: "#147c80", fill: "#0f99802b", "fill-rule": "evenodd", "stroke-width": .7 } }));
+    contours.forEach((points, i) => points.forEach(([x, y, arc], k) => {
+        if (k === points.length - 1 && x === points[0][0] && y === points[0][1])
+            return;
+        const active = selected[0] === i && selected[1] === arc;
+        const dot = s("circle", { attrs: { cx: x * 100, cy: y * 100, r: active ? 3 : 1.55,
+                "data-contour": i, "data-arc": arc, fill: active ? "#e05524" : "#157ad2", stroke: "#fff", "stroke-width": .45 } });
+        dot.onpointerdown = e => { dot.setPointerCapture(e.pointerId); e.preventDefault(); };
+        dot.onpointermove = e => {
+            if (!manual || !dot.hasPointerCapture(e.pointerId))
+                return;
+            const p = localPoint(layer, e);
+            dot.setAttribute("cx", String(p.x));
+            dot.setAttribute("cy", String(p.y));
+        };
+        dot.onpointerup = e => {
+            const p = localPoint(layer, e), dx = round(p.x / 100 - x), dy = round(p.y / 100 - y);
+            pick(i, arc, manual && Math.hypot(dx, dy) > .025 ? [dx, dy] : undefined);
+        };
+        layer.append(dot);
+    }));
+}

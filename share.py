@@ -13,7 +13,8 @@ from importlib.util import find_spec
 from pathlib import Path
 
 from applications.tools.errors import BadRequest, DependencyMissing
-from src.utils.presentation_formats.spt_timeline import active_until, sound_cues
+from src.utils.presentation_formats.spt_timeline import active_until, sound_cues, preview_plan
+from src.utils.presentation_formats.spt_morph_routes import correspond, morph_scene
 from src.utils.spt import MIME_TYPE
 
 PICTURE_LIMIT = 200 * 1024 * 1024
@@ -35,6 +36,7 @@ FORMATS = {
             "WebP and BMP use their first frame as PNG.",
             "Sound effects and background music",
             "Flip and Spin transitions",
+            "Morph transitions use Fade. Object morphs retain the authored objects only.",
         ],
     ),
     "web": (
@@ -183,9 +185,38 @@ def _outline(document, with_notes):
 # ------------------------------------------------------------------------------------------------- the web page
 def frame_parts(scene):
     return [
-        {k: c[k] for k in ("id", "bounds", "transform", "style", "reveal", "geometry") if k in c}
+        {k: c[k] for k in ("id", "bounds", "transform", "style", "reveal", "geometry", "morph") if k in c}
         for c in scene["commands"]
     ]
+
+
+def _charge(budget, parts):
+    budget[0] -= max(1, len(parts))
+    budget[1] -= len(json.dumps(parts, separators=(",", ":"), ensure_ascii=False).encode("utf-8"))
+    if min(budget) < 0:
+        raise BadRequest("Animated web copy is too large. Export fewer slides or shorten the animation.")
+
+
+def route_samples(document, source, destination, spec, duration, *, outgoing=None, budget=None, hz=60):
+    """Sample the same scene contract as SlideShow for one real route, including incoming builds."""
+    if outgoing is None:
+        timeline = document.slide_details(source, include_elements=False)["timeline"]
+        _, clicks, end = preview_plan(timeline)
+        outgoing = document.compile_slide(source, time_seconds=end, event_history=clicks)
+    if budget is None:
+        budget = [60000, 16 << 20]
+    frames, messages, matches = [], set(), None
+    count = max(2, min(360, round(duration*hz)))
+    for i in range(count+1):
+        scene = document.compile_slide(destination, time_seconds=duration*i/count)
+        if i == 0:
+            matches = correspond(outgoing, scene, spec)
+        frame = morph_scene(outgoing, scene, spec, i/count, matches)
+        parts = frame_parts(frame)
+        _charge(budget, parts)
+        messages.update(c["morph"]["reason"] for c in parts if c.get("morph", {}).get("reason"))
+        frames.append({"commands": parts, "background": frame["background"]})
+    return {"frames": frames, "matches": matches, "messages": sorted(messages)}
 
 
 def _segments(document, slide_id, timeline, budget=None):
@@ -193,22 +224,19 @@ def _segments(document, slide_id, timeline, budget=None):
     if budget is None:
         budget = [120000, 32 * 1024 * 1024]
     cues = sum(t.get("trigger") == "on-click" for t in timeline["tracks"])
+    interval = 1/60 if any(t.get("morph") for t in timeline["tracks"]) else STEP
     clicks, segments, start = [], [], 0.0
     for number in range(cues + 1):
         if number:
             clicks.append({"kind": "click", "time": start})
         end = max(start, active_until(timeline, start, clicks, False))
-        count = min(SEGMENT_FRAMES, int((end - start) / STEP) + 2)
-        step = max(STEP,(end-start)/(count-1))
+        count = min(SEGMENT_FRAMES, int((end - start) / interval) + 2)
+        step = max(interval,(end-start)/(count-1))
         frames, last = [], None
         for index in range(count):
             when = end if index == count - 1 else min(end, start + index * step)
             parts = frame_parts(document.compile_slide(slide_id, time_seconds=when, event_history=clicks))
-            budget[0] -= max(1, len(parts))
-            if parts != last:
-                budget[1] -= len(json.dumps(parts, separators=(",", ":")))
-            if min(budget) < 0:
-                raise BadRequest("Animated web copy is too large. Export fewer slides or shorten the animation.")
+            _charge(budget, parts if parts != last else [])
             frames.append(None if parts == last else parts)  # null: nothing moved
             last = parts
         sounds = [
@@ -250,6 +278,26 @@ def show_data(document):
                 "segments": segments,
             }
         )
+    # A click can branch from any completed segment, including a hidden slide.
+    by_id = {page["id"]: page for page in slides}
+    for i, page in enumerate(slides):
+        links = {c["action"]["slide_id"] for c in page["scene"]["commands"] if c.get("action")}
+        following = next((p["id"] for p in slides[i+1:] if not p["hidden"]), None)
+        targets = {k for k in links | {following} if k in by_id and by_id[k]["transition"]["kind"] == "morph"}
+        if not targets:
+            continue
+        known = {c["id"]: c for c in document.compile_slide(page["id"], authored=True)["commands"]}
+        for number, segment in enumerate(page["segments"]):
+            last = next(f for f in reversed(segment["frames"]) if f is not None)
+            outgoing = {**page["scene"], "commands": [{**known[c["id"]], **c} for c in last if c["id"] in known]}
+            for target in sorted(targets):
+                if target not in links and number+1 != len(page["segments"]):
+                    continue
+                dest = by_id[target]
+                spec = dest["transition"]
+                samples = route_samples(document, page["id"], target, spec.get("morph", {}),
+                                        spec["duration"], outgoing=outgoing, budget=budget)
+                segment.setdefault("routes", {})[target] = samples["frames"]
     assets = {}
     for asset in sorted(images):
         mime, raw = document.visual_asset(asset)

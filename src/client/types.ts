@@ -11,7 +11,16 @@ export interface Motion {
   constant?:boolean; reverse?:boolean; shape: string; orient: string; face: number; back: boolean; repeat: number;
 }
 export interface Key { offset: number; value: any; easing?: string; curve?: number[] }
+export interface MorphOptions {
+  mode?: string; geometry?: string; text?: string; direction?: string; space?: string;
+  signature?:string[]; fidelity?: number; path?: number[]; pivot?: number[]; anchors?: number[][]; poses?: number[][];
+}
+export interface MorphLink { from:string; to:string; options?:MorphOptions }
+export interface MorphRoute extends MorphOptions {
+  links?:MorphLink[]; automatic?:boolean; exclude?:string[]; enter?:string; exit?:string; unmatched?:string; easing?:string;
+}
 export interface Track {
+  morph?: MorphOptions & {to:string; show_before?:boolean; keep_after?:boolean};
   pivot?: number[]; relative?: boolean; crossfade?: boolean; space?: string; direction?: string; curve?: number[]; sound?: Sound; motion?: Motion; repeat?: number; easing?: string; id: string; target_id: string; property: string; effect?: string; order?: number; trigger?: string; duration?: number; delay?: number; keyframes?: Key[] }
 export interface Item {
   id: string; kind: string; name: string; locked: boolean; parent_id?: string | null; payload: any; style: any;
@@ -22,7 +31,7 @@ export interface Item {
 }
 export interface SlideRef { id: string; title: string; hidden: boolean }
 export interface Slide extends SlideRef {
-  transition: { kind: string; duration: number; direction?: string; sound?: Sound }; background: any; notes: any[];
+  transition: { morph?: MorphRoute; kind: string; duration: number; direction?: string; sound?: Sound }; background: any; notes: any[];
   elements: Item[]; object_ids: string[]; timeline: { tracks: Track[] };
 }
 export interface State {

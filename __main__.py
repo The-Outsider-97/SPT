@@ -12,7 +12,7 @@ from applications.tools.storage import default_data_dir
 from src.utils.spt import FORMAT_VERSION, SPTDocument
 
 from . import design_review
-from .assistant import SPECS, make_hub
+from .assistant import SPECS, make_hub, writer_present
 from .server import make_server
 
 ROOT = Path(__file__).parent
@@ -54,6 +54,9 @@ def main(argv=None):
     found = findings(client_dir, args.slai_root)
     if args.check:  # loads every agent, so it is only done when asked
         found += startup.check_agents(make_hub(), [spec.key for spec in SPECS])
+        if not writer_present():
+            found.append(startup.Finding("SLAI Writer", "warn", "Optional proofreading layer absent",
+                                         "English uses SLAI directly. Install Writer for Dutch and additional checks."))
     if args.check or startup.blocking(found):
         print(startup.render(found))
         return 1 if startup.blocking(found) else 0
@@ -87,4 +90,7 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    # SLAI log markers must also work in a redirected Windows console with a legacy code page.
+    if hasattr(sys.stdout, "reconfigure") and sys.stdout.errors in {"strict", "surrogateescape"}:
+        sys.stdout.reconfigure(errors="backslashreplace")
     sys.exit(main())
