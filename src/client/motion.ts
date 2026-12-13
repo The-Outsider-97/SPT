@@ -1,12 +1,12 @@
 /** Object effects and slide transitions: the Animation panel, the Transition tab's extras and their previews. */
 import { h, replace } from "./kit.js";
 import { openMorph, preceding, reduced, type Trial } from "./morph.js";
-import { display, frameReader, draw, type Command, type Scene } from "./scene.js";
+import { display, frameReader, draw, textOf, type Command, type Scene } from "./scene.js";
 import { TRANSITIONS, transitionFrame } from "./transitions.js";
 import { EASINGS } from "./path.js";
 import type { Editor, Op, Track } from "./types.js";
 
-export interface EffectName { name: string; label: string; category: "entrance" | "emphasis" | "exit" }
+export interface EffectName { name: string; label: string; category: "entrance" | "emphasis" | "exit"; text?: boolean }
 const CATEGORIES = { entrance: "Entrance", emphasis: "Emphasis", exit: "Exit" } as const;
 const WHEN: Record<string, string> = { "on-click": "On click", "with-previous": "With previous", "after-previous": "After previous", absolute: "On entry" };
 
@@ -46,11 +46,25 @@ export function motion(editor: Editor, options: MotionOptions) {
     return effects.find((e) => e.name === t.effect)?.label ?? t.effect ?? (fade > 0 ? "Fade in" : fade < 0 ? "Fade out" : t.property);
   }
 
+  const hasText = (o: { kind: string; payload: any }) => ["text", "shape"].includes(o.kind) && Boolean(o.payload.paragraphs);
+  let suggested = "";   // the length given to the last typing effect chosen, until the person changes it
   function offer(): void {
     const targets = editor.chosen();
-    button("addEffect").disabled = !editing && (!targets.length || targets.some((o) => o.locked));
+    const typing = !editing && Boolean(effects.find((e) => e.name === select("effect").value)?.text);
+    const noText = typing && targets.length > 0 && !targets.every(hasText);
+    button("addEffect").disabled = !editing && (!targets.length || targets.some((o) => o.locked) || noText);
     $("effectColorRow").hidden = Boolean(editing) || select("effect").value !== "color";
-    $("effectHint").hidden = Boolean(editing || targets.length);
+    $("effectHint").hidden = Boolean(editing || (targets.length && !noText));
+    $("effectHint").textContent = noText ? "Typing works on a text box, or a shape with text." : "Select one or more objects to give them an effect.";
+  }
+  /** Typing takes about as long as it takes to read: a sensible time for the words in the first chosen box. */
+  function suggestTime(): void {
+    const typing = effects.find((e) => e.name === select("effect").value)?.text;
+    const first = editor.chosen().find(hasText);
+    const words = first ? (textOf(first.payload).match(/\S+/g) || []).length : 0;
+    const wanted = typing ? String(Math.min(30, Math.max(0.5, Math.round(words * 3) / 10))) : ".4";
+    if (typing || input("duration").value === suggested) input("duration").value = wanted;
+    suggested = typing ? wanted : "";
   }
 
   function save(list: Track[][]): Promise<void> {
@@ -147,7 +161,7 @@ export function motion(editor: Editor, options: MotionOptions) {
     stop();
     const started = performance.now();
     const tick = (now: number) => {
-      if (frame((now - started) / 1000)) playing = requestAnimationFrame(tick);
+      if (frame(Math.max(0, (now - started) / 1000))) playing = requestAnimationFrame(tick);
       else { playing = 0; editor.redraw(); }
     };
     playing = requestAnimationFrame(tick);
@@ -227,7 +241,7 @@ export function motion(editor: Editor, options: MotionOptions) {
     select("effect").value = "fade-in";
     replace(select("effectEasing"), new Option("As designed", ""), ...EASINGS.filter(([v])=>v!=="custom").map(([value, text]) => new Option(text, value)));
     replace(select("transition"), ...TRANSITIONS.map(([value, label]) => new Option(label, value)));
-    select("effect").onchange = offer;
+    select("effect").onchange = () => { if (!editing) suggestTime(); offer(); };
     select("transition").addEventListener("change", offerDirection);
     $<HTMLFormElement>("animationForm").onsubmit = (e) => { e.preventDefault(); void submit(); };
     button("cancelTiming").onclick = () => { editing = null; render(); };

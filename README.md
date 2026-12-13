@@ -1,14 +1,14 @@
 # SLAI Presentation
 
-Open, edit and present native `.spt` decks in a local browser. The app runs from `applications/spt` inside SLAI. Pair this branch with [SLAI's presentation-format changes](https://github.com/The-Outsider-97/SLAI/pull/128), which include the shared client modules, native reader and animation compiler.
+Open, edit and present native `.spt` decks in a local browser. The app runs from `applications/spt` inside SLAI.
 
-[Authoring and recovery guide](docs/AUTHORING.md) · [Verification and changed files](docs/VERIFICATION.md) · [Three-slide example](examples/authoring-motion.spt)
+[Three-slide example](examples/authoring-motion.spt) · [Form in motion](examples/morph-studio.spt) · [Branching review](examples/courtyard-review.spt)
 
 ### Morph objects, editable text and slides
 
-Try [Form in motion](examples/morph-studio.spt) with the [authoring walkthrough](docs/AUTHORING.md#morphing-objects-and-text). Select two objects and choose **Home → Morph to object**. Chain builds in **Motion**, or duplicate a slide and choose **Transition → Morph**. Use **Morph pairs** for explicit links, uncertain suggestions, exclusions and previews. Native decks keep the original objects and their usual undo and recovery behavior. Use HTML for portable playback. PowerPoint export substitutes Fade for the slide transition and leaves out object morphs.
+Try [Form in motion](examples/morph-studio.spt). Select two objects and choose **Home → Morph to object**. Chain builds in **Motion**, or duplicate a slide and choose **Transition → Morph**. Use **Morph pairs** for explicit links, uncertain suggestions, exclusions and previews. Native decks keep the original objects and their usual undo and recovery behavior. Use HTML for portable playback. PowerPoint export substitutes Fade for the slide transition and leaves out object morphs.
 
-Run from the paired SLAI root.
+Run from the SLAI root.
 
 ```powershell
 python -m applications.spt applications/spt/examples/authoring-motion.spt
@@ -76,7 +76,7 @@ The same native file can be opened through **Menu → Open**. [Download the cour
 | Move several objects at once | Select them, or their group, and choose **Motion path**: they travel the same route at the same time. For effects or different routes, tick **Same time as the one above** in **Animation sequence**. |
 | Snap lines | While you drag or resize, an object snaps to the horizontal and vertical centre of the slide and to the margins. The line is light red when the object's centre is on it and orange-yellow when an edge is. Hold **Alt** to move freely, or untick **Snap to centre and margins** on the **View** tab. Path points snap too. |
 | Margins | On the **View** tab, tick **Show margins**, then type Top, Bottom, Left and Right in points, or drag a dashed line on an empty part of the slide. One set applies to all slides and is saved in the file. Margins never appear in the show or in copies. |
-| Add effects | Select one or more objects and open **Animation sequence**. Entrances: appear, fade, fly in from four sides, float, zoom, grow and turn, rotate, spiral, drop, spring, slide in and settle, bounce, wipe. Emphasis: pulse, heartbeat, grow, shrink, spin, turn a quarter or half, teeter, swing, jelly, tada, jump, shake, flash, dim, change fill color. Exits: the matching ways out. Choose when each starts, its duration, delay, movement (even, slow start or end, overshoot, wind up, bounce, spring) and how many times it repeats; reorder, retime or remove it. **Preview effects** plays them on the editing slide. |
+| Add effects | Select one or more objects and open **Animation sequence**. Entrances: appear, fade, fly in from four sides, float, zoom, grow and turn, rotate, spiral, drop, spring, slide in and settle, bounce, wipe, and type letter by letter, word by word or line by line (for a text box, or a shape with text; a cursor follows the typing, and the time suggested fits the words). Emphasis: pulse, heartbeat, grow, shrink, spin, turn a quarter or half, teeter, swing, jelly, tada, jump, shake, flash, dim, change fill color. Exits: the matching ways out, and erase letter by letter or word by word. Choose when each starts, its duration, delay, movement (even, slow start or end, overshoot, wind up, bounce, spring) and how many times it repeats; reorder, retime or remove it. **Preview effects** plays them on the editing slide. |
 | Choose a transition | On the **Transition** tab: fade, fade through black, push, cover, uncover, wipe, split, blinds, flip, circle, diamond, clock, dissolve, zoom or spin. **Preview** plays it; **Apply to all slides** copies it to the whole deck. |
 | Crop a picture | Select it and choose **Crop** (or double-click it; double-clicking a text edits it). Drag the black handles, drag inside to move the cut, then **Done** or Enter. Esc cancels. The whole picture stays in the file, so **Show whole picture** brings it back. |
 | Move an object along a path | Select it (or several, or a group) and choose **Motion path**. Its place on the slide is point 1. Drag the object to point 2, then onwards for more points; drag a numbered marker to adjust a point, or drag the dashed route to add a point in the middle of a leg. In the **Motion path** panel each leg has its seconds, how long to **wait** there and its **movement** (even, slow start, slow end, slow start and end, overshoot, wind up, bounce, spring); one box sets every leg. **Route** is straight or a smooth curve through the points. **Turning** keeps the object's angle, turns it to follow the route (say which side is its front), or sets an angle at each point. **Repeat** runs the path several times and **Come back the same way** adds the return trip. Choose how the path starts and its delay, then **Preview** and **Done**. |
@@ -84,16 +84,17 @@ The same native file can be opened through **Menu → Open**. [Download the cour
 | Share a copy | **Share** offers .spt, PDF (optional password), PowerPoint, a self-playing web page, PNG pictures and a text outline, each listing what it does not keep. Download it, or choose where to save it. Where the browser supports it, **Send with Windows share…** passes the file on. **Print…** prints one slide per page. |
 | Add a branch | Select an object and set **Link to slide**. Links use slide IDs and survive reordering. |
 | Present | **Present** or **F5** starts at the first visible slide, **From this slide** or **Shift+F5** at the current one. **Reduce motion** keeps the order of reveals. |
-| Edit shape text | Double-click a shape, press F2 or use **Edit text**. Enter starts a paragraph, Escape cancels and clicking outside commits. The Objects panel controls typography, padding, overflow and fit. |
+| Add a text box | **Text** on the Home tab, **Text box** in the right-click menu of the slide on the canvas (it lands where you clicked) or **Text box** in the right-click menu of a slide in the left panel. Type straight away: the box grows downward to show everything you type. A box left empty is removed again. |
+| Edit text on the slide | Double-click a text box or a shape, or select it and press Enter or F2, or use **Edit text**, and type in the box itself. Enter starts a paragraph; Escape or a click outside keeps what you typed. The Objects panel still has the same words and controls typography, padding, overflow and **Resize**. **Grow with text** (the default for new text boxes) keeps the height equal to the text, also when the width, font size or words change from the panel; choose **Keep size** for a box with a height of its own. |
 | Drop and reuse artwork | Drop files onto the slide or into **Uploads** on the status bar. Search, preview, name and reuse files across presentations. |
 | Animate properties | Select one object, choose **Motion**, move the playhead and set a key. Enable **Edit keyframes** to record gestures. Use **Vertices** for compatible outlines and **Motion path** to draw a route. |
 | Save and recover an edit | Ctrl/Cmd+S saves to the authorized file or downloads a deck. The save indicator identifies the destination. Open **Menu > Recover presentation** to inspect previous sessions. |
 
-A deck that uses the newer transitions, the movement effects, motion paths, the bounce, spring and overshoot movements, cropping or sound records that in the file, so an older SPT says it cannot open it rather than showing it wrongly. Decks without them are written as before.
+A deck that uses the newer transitions, the movement effects, motion paths, the bounce, spring and overshoot movements, typing effects, text boxes that grow with their words, cropping or sound records that in the file, so an older SPT says it cannot open it rather than showing it wrongly. Decks without them are written as before.
 
 ## The Assistant
 
-Choose **Whole deck**, **Current slide** or **Selected objects**. **Run all checks** combines the three reviews below. Each section reports its own results, including missing providers, skipped passages and limits. **Share → Review deck** starts a whole-deck review without creating or sending a copy. See the [review walkthrough](docs/AUTHORING.md#review-a-presentation).
+Choose **Whole deck**, **Current slide** or **Selected objects**. **Run all checks** combines the three reviews below. Each section reports its own results, including missing providers, skipped passages and limits. **Share → Review deck** starts a whole-deck review without creating or sending a copy.
 
 | Control | What it does |
 | --- | --- |
@@ -125,7 +126,7 @@ The comparison uses this editor and player on SLAI v2.5 and Microsoft’s docume
 | Workflow | SPT on SLAI v2.5 | PowerPoint for Microsoft 365 |
 |---|---|---|
 | Arrange a design review | Thumbnails, object list, numerical coordinates, an adjustable grid, box selection, grouping, snap lines to the slide centre and margins, margin lines, stacking order, alignment and equal gaps. | Supports multi-object alignment and distribution, visible gridlines, fixed guides and smart guides while dragging. [Microsoft guide](https://support.microsoft.com/en-us/powerpoint/training/guides-for-arranging-things-on-a-slide) |
-| Reveal content in stages | 45 entrance, emphasis and exit effects and multi-point motion paths (curved, turning, repeating), with trigger, delay, duration, movement, repeat, order, sound and an in-editor preview. 16 slide transitions, including Morph. | Supports click, with-previous and after-previous starts, timing and order, with a broader library of entrance, exit, motion and emphasis effects. [Microsoft guide](https://support.microsoft.com/en-us/powerpoint/training/animate-text-or-objects) |
+| Reveal content in stages | 50 entrance, emphasis and exit effects and multi-point motion paths (curved, turning, repeating), with trigger, delay, duration, movement, repeat, order, sound and an in-editor preview. 16 slide transitions, including Morph. | Supports click, with-previous and after-previous starts, timing and order, with a broader library of entrance, exit, motion and emphasis effects. [Microsoft guide](https://support.microsoft.com/en-us/powerpoint/training/animate-text-or-objects) |
 | Transform objects | Same-slide shape and text tracks, cross-slide pairs, arc anchors, sparse deformation keys and explicit fallback diagnostics. | [Microsoft documents](https://support.microsoft.com/en-us/powerpoint/morph-transition-tips-and-tricks) object, word and character transitions, including named object matching. |
 | Take a question or detour | Text or shapes can link to a specific slide, including a hidden detail. Back restores the actual branch point and previous cue state. Actions are declarative internal destinations. | Action buttons can target specific slides, other presentations or web pages, among other actions. [Microsoft guide](https://support.microsoft.com/en-us/powerpoint/add-commands-to-your-presentation-with-action-buttons) |
 | Deliver on two displays | Synchronized local presenter and audience windows, private on-screen notes, slide and cue count, pause, blank, slide picker and keyboard-accessible links. | Presenter View provides private notes, current and next-slide previews, and a slide navigator. Windows slideshow shortcuts include next, previous, black screen and End Show. [Presenter View](https://support.microsoft.com/en-gb/powerpoint/training/use-presenter-view-in-powerpoint) · [Keyboard controls](https://support.microsoft.com/en-us/accessibility/powerpoint/use-keyboard-shortcuts-to-deliver-powerpoint-presentations) |
@@ -141,7 +142,7 @@ Run `python -m pytest -q tests/presentation_formats applications/tools/tests/tes
 
 ### Authoring update verification
 
-See the [test report](docs/VERIFICATION.md) for the Windows runs, browser checks, benchmark, remaining failures and reproduction commands.
+The checks for the latest changes are listed at the end of this file under Verification.
 
 ### Earlier verification before this update
 
@@ -155,3 +156,15 @@ Checked after turning objects with the mouse and the richer motion paths and eff
 | Same workspace, headless Chromium: turning one object and a group, a curved turning repeating path with its own movement per leg, adding a point by dragging the route, effects with movement and repeat, and again grouping, snap lines, margins, crop, sound, sharing and presenting | Worked. |
 
 These earlier results covered Linux. See the current report for Windows coverage.
+
+## Verification
+
+Checked after the text box, typing effects and review fixes (13 Dec 2026).
+
+| Where and command | Result |
+|---|---|
+| Linux VM on the author's Windows PC, Python 3.10: `python -m pytest -q tests/presentation_formats applications/spt/tests applications/tools/tests/test_server.py`, and `tsc -p tsconfig.json` in `applications/spt` | 295 passed, 4 browser workflows skipped (Playwright is not installed there). No type errors. |
+| Separate Linux workspace, Python 3.13, headless Chromium: the same tests | 298 passed, 1 failed: the byte-for-byte legacy fixture, whose compressed bytes differ with that machine's zlib. It passes on the author's PC. |
+| Same workspace, headless Chromium: adding a text box from the ribbon, the slide right-click menu and the slide-list menu; typing on the slide; the box growing and shrinking with its text; one undo step per edit; typing and erasing effects with preview; shapes with text; rotated boxes; then the earlier walkthroughs again (grouping, snapping, motion paths, crop, sound, sharing, presenting) | Worked, no console errors. |
+
+Not run: the Node Playwright suites (`applications/spt/tests/browser.py`, `browser.cjs`). The editor has not been tried in a Windows browser.

@@ -489,7 +489,7 @@ def edit(app, req):
         doc.redo()
     elif action == "apply":
         order = [s["id"] for s in doc.query_slides(limit=None)]
-        result = doc.apply(data["operations"], expected_revision=doc.revision)
+        result = doc.apply(data["operations"], expected_revision=doc.revision, amend=data.get("amend") is True)
         if data.get("select_added_slide"):
             added = set(result.changed_ids)
             slide = next((s["id"] for s in doc.query_slides(limit=None) if s["id"] in added), slide)

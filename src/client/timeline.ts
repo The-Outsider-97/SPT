@@ -205,7 +205,7 @@ export function timeline(editor:Editor, finish:()=>void, stopFX:()=>void, lines:
       let last=-1;
       const tick=(now:number)=>{
         if(token!==seq) return;
-        const t=Math.min(from+(now-begin)/1000,data.duration);
+        const t=Math.max(0,Math.min(from+(now-begin)/1000,data.duration));
         const i=Math.min(data.frames.length-1,Math.floor(t/data.step+1e-8));
         if (i!==last) {position(t);draw(data.frames[i]);last=i;}
         if(t<data.duration) raf=requestAnimationFrame(tick);

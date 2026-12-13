@@ -179,6 +179,8 @@ function paintSelection(): void {
       vertical_align:o.kind==="shape"?"middle":"top",text_fit:"fixed",overflow_mode:"clip",stroke_width:1,opacity:1}))
     field(k,style[k]??v);
   for (const k of ["italic","underline","strike","wrap"]) check(k,style[k]??(k==="wrap"));
+  // Growing is for a text box; a shape keeps its own shape.
+  for (const option of select("text_fit").querySelectorAll<HTMLOptionElement>('option[value="grow"]')) option.hidden = option.disabled = o.kind !== "text";
   field("linkTarget", o.action?.slide_id || "");
   field("altText", o.accessibility.alt_text || "");
 }
@@ -258,8 +260,23 @@ function edit(operations: Op[] | (() => Op[]) = [], options: { action?: "undo" |
     const next = await api.post<State>("/edit", { ...version(), slide, operations: ops, ...options });
     if (ids) resetSelection(ids);
     render(next);
+    if (!options.action) await growTexts();
     message("Edited");
   });
+}
+/** Give each text box that grows with its words the height its text needs, as part of the edit just made. */
+async function growTexts(): Promise<void> {
+  const ops: Op[] = [];
+  for (const item of model.slide.elements) {
+    if (item.kind !== "text" || item.style["text_fit"] !== "grow" || item.locked) continue;
+    const block = surface.querySelector<HTMLElement>('[data-object="' + CSS.escape(item.id) + '"] .slide-text')?.firstElementChild as HTMLElement | null;
+    const need = block ? coord(block.offsetHeight + 2 * (Number(item.style["padding"]) || 0)) : 0;
+    if (need > 0 && Math.abs(need - item.bounds.height) > 0.5) ops.push({ op: "update_element", element_id: item.id, updates: { bounds: { ...item.bounds, height: need } } });
+  }
+  if (!ops.length) return;
+  try {
+    render(await api.post<State>("/edit", { ...version(), slide: model.slide.id, operations: ops, amend: true }));
+  } catch { /* the box keeps its height until the next edit */ }
 }
 /** Apply an open crop and close the path tool, before leaving the slide or sending the deck anywhere. */
 function finishTools(): void {
@@ -283,18 +300,28 @@ const addSlide = (duplicate: boolean) => edit(
   [{ op: duplicate ? "duplicate_slide" : "add_slide", slide_id: duplicate ? model.slide.id : crypto.randomUUID(), index: model.slides.findIndex((s) => s.id === model.slide.id) + 1 }],
   { select_added_slide: true }, [],
 );
+/** A text box: half the slide wide, one line tall, growing as it is typed into. The words are typed straight into it. */
+async function addTextBox(at?: { x: number; y: number }, slide?: string): Promise<void> {
+  if (keys.recording()) return message("Exit keyframe editing to add a text box.", true);
+  if (slide && slide !== model.slide.id) await switchTo(slide);
+  const id = crypto.randomUUID(), canvas = model.scene.canvas, width = coord(canvas.width * 0.5), height = coord(canvas.height * 0.08);
+  const x = coord(Math.max(0, Math.min(canvas.width - width, at ? at.x - width / 2 : canvas.width * 0.1)));
+  const y = coord(Math.max(0, Math.min(canvas.height - height, at ? at.y : canvas.height * 0.12)));
+  await edit([{
+    op: "insert_object", slide_id: model.slide.id, element_id: id, kind: "text", bounds: { x, y, width, height },
+    name: "Text " + (model.slide.elements.length + 1), text: "", style: { text_fit: "grow" },
+  }], {}, [id]);
+  fresh = id;
+  editText();
+}
 async function addObject(kind: "text" | "shape"): Promise<void> {
-  const id = crypto.randomUUID(), canvas = model.scene.canvas, isText = kind === "text";
+  if (kind === "text") return addTextBox();
+  const id = crypto.randomUUID(), canvas = model.scene.canvas, isText = false;
   const bounds = { x: coord(canvas.width * 0.1), y: coord(canvas.height * 0.12), width: coord(canvas.width * (isText ? 0.65 : 0.26)), height: coord(canvas.height * 0.22) };
   await edit([{
     op: "insert_object", slide_id: model.slide.id, element_id: id, kind, bounds,
     name: (isText ? "Text " : "Shape ") + (model.slide.elements.length + 1), text: isText ? "Your text" : "", style: isText ? {} : { fill: "@accent2" },
   }], {}, [id]);
-  if (isText && selection.has(id) && !$("formatPanel").querySelector<HTMLElement>(".full")!.hidden) {
-    $<HTMLDetailsElement>("objectsSection").open = true;
-    input("objectText").focus();
-    input("objectText").select();
-  }
 }
 const arrange = (attrs: Op) => edit([{ op: "arrange_elements", slide_id: model.slide.id, element_ids: [...selection], ...attrs }]);
 const removeObjects = () => edit(chosen().map((o) => ({ op: "remove_element", element_id: o.id })), {}, []);
@@ -402,46 +429,66 @@ function shortcuts(): void {
 /* ------------------------------------------------------------------ the editor's parts */
 const editor: Editor = {
   get model() { return model; },
-  api, surface, selection, chosen, version, edit, enqueue, render, paintSelection, redraw, message, switchTo,
+  api, surface, selection, chosen, version, edit, enqueue, render, paintSelection, redraw, message, switchTo, addTextBox,
   select: resetSelection,
 };
 const journal = recovery(editor,adopt,replaceOK,()=>drafts.size>0 || Boolean(inline));
 const assets = uploads(editor,finishTools);
 let inline: HTMLTextAreaElement | null = null;
+let fresh = "";   // a text box just made: it goes again if it is left empty
+/** Type into a text box or a shape right where it sits on the slide. */
 function editText() {
   const item=chosen()[0];
-  if (!item || item.locked || selection.size!==1 || inline) return;
+  if (!item || item.locked || selection.size!==1 || inline || !["text","shape"].includes(item.kind)) return;
   if (keys.recording()) return message("Exit keyframe editing to change the words.",true);
-  if (item.kind==="text") return reveal("objectsSection","objectText");
-  if (item.kind!=="shape") return;
   const object = surface.querySelector<SVGGElement>('[data-object="'+CSS.escape(item.id)+'"]');
   if (!object) return;
   const layer = document.createElementNS("http://www.w3.org/2000/svg","foreignObject");
-  const area = document.createElement("textarea"), old = textOf(item.payload);
+  const area = document.createElement("textarea"), old = textOf(item.payload), isNew = fresh === item.id;
   const style = model.scene.commands.find(c=>c.id===item.id)!.style;
+  const grows = item.kind==="text" && style.text_fit==="grow";
+  fresh = "";
   inline=area;
   area.id="inlineText";
-  area.setAttribute("aria-label","Edit shape text");
+  area.setAttribute("aria-label",item.kind==="text" ? "Edit text box" : "Edit shape text");
   area.value=old;
-  styleText(area,{...style,font_size:style.font_size||24,align:style.align||"center",color:"#172c25"});
-  area.style.padding=(style.padding??6)+"px";
+  area.rows=1;
+  styleText(area,{...style,font_size:style.font_size||24,align:style.align||(item.kind==="shape"?"center":"left"),color:"#172c25"});
+  Object.assign(area.style,{padding:(style.padding??(item.kind==="shape"?6:0))+"px",lineHeight:area.style.lineHeight||"1.15",
+    fontFamily:area.style.fontFamily||"Arial, sans-serif",whiteSpace:style.wrap===false?"pre":"pre-wrap",overflowWrap:"anywhere",
+    overflow:grows?"hidden":"auto",minHeight:"0"});
   layer.setAttribute("width",String(Math.max(32,item.bounds.width)));
   layer.setAttribute("height",String(Math.max(32,item.bounds.height)));
+  layer.setAttribute("overflow","visible");
   layer.append(area);
   object.append(layer);
+  /** A box that grows with its words is as tall as they are, while they are typed. */
+  const fit=()=>{
+    if (!grows) return;
+    area.style.height="0";
+    const need=Math.max(16,area.scrollHeight);
+    area.style.height="";
+    layer.setAttribute("height",String(need));
+  };
   area.onpointerdown = e=>e.stopPropagation();
   area.oncontextmenu = e=>e.stopPropagation();
-  area.oninput=()=>journal.paint();
-  let cancel=false;
+  area.oninput=()=>{journal.paint();fit();};
   area.onkeydown=e=>{
-    if (e.key==="Escape" && !e.isComposing) { e.preventDefault(); cancel=true; area.blur(); surface.focus(); }
+    if (e.key==="Escape" && !e.isComposing) { e.preventDefault(); area.blur(); surface.focus(); }
   };
-  area.onblur=()=>{
+  area.onblur=(e)=>{
     inline=null;
     layer.remove();
-    if (!cancel && area.value!==old) void edit([{op:"set_text",element_id:item.id,text:area.value}]);
+    paintSelection();
+    const now = model.slide.elements.find((o) => o.id === item.id);   // the box may have been changed or removed meanwhile
+    if (!now) { journal.paint(); return; }
+    const toField = e.relatedTarget instanceof Element && e.relatedTarget.matches("input, textarea, select");   // typing into the panel instead
+    if (isNew && !toField && !area.value.trim() && !textOf(now.payload).trim()) void edit([{op:"remove_element",element_id:item.id}],{},[]);
+    else if (area.value!==old) void edit([{op:"set_text",element_id:item.id,text:area.value}]);
     journal.paint();
   };
+  fit();
+  canvas.handles();   // none while the box is typed into
   area.focus();
   area.select();
 }
@@ -482,7 +529,7 @@ const canvas = stage(editor, {
   settle: () => effects.stop(),
   editText,
   addEffectTo: () => reveal("animations", "effect"),
-  overlay: () => crop.paint() || paths.paint() || keys.paint(),
+  overlay: () => Boolean(inline) || crop.paint() || paths.paint() || keys.paint(),   // the box is being typed into: no handles
   activeScene: () => keys.scene(),
   cropPicture: () => void cropPicture(),
   editPath: () => void editPath(),
@@ -603,6 +650,7 @@ window.addEventListener("keydown", (e) => {
   if (mod && (key === "z" || key === "y")) { e.preventDefault(); void history(key === "y" || e.shiftKey ? "redo" : "undo"); return; }
   const onSlide = target === (surface as Element) || target === document.body;
   if (onSlide && e.key==="F2") { e.preventDefault(); editText(); return; }
+  if (onSlide && e.key==="Enter" && !mod && selection.size===1 && ["text","shape"].includes(chosen()[0]?.kind ?? "")) { e.preventDefault(); editText(); return; }
   if (mod && onSlide) {
     const run = ({
       c: () => copies.copyObjects(), x: () => (chosen().some((o) => o.locked) ? undefined : copies.copyObjects(true)),

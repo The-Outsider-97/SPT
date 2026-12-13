@@ -59,4 +59,6 @@ export interface Editor {
   redraw(): void;
   message(text: string, error?: boolean): void;
   switchTo(id: string): Promise<void>;
+  /** A new text box that grows with its words, typed into straight away. `at` is a point on the slide, `slide` another slide. */
+  addTextBox(at?: { x: number; y: number }, slide?: string): Promise<void>;
 }

@@ -7,6 +7,8 @@ export interface Command {
   id: string; kind: string; name?: string; bounds: Bounds; style: Style; payload: any;
   /** The visible share counted from the left and the top (negative: from the right or bottom), while an effect wipes. */
   reveal?: [number, number];
+  /** How much of a text box's letters, words or lines show while a typing effect runs. */
+  typing?: { unit: "letter" | "word" | "line"; progress: number; cursor: boolean };
   geometry?: Geometry;
   morph?: { mode: "geometry"|"hybrid"|"crossfade"; d?: string; reason?: string;
     labels?: { paragraphs: unknown[]; style: Style; opacity: number }[] };
@@ -18,6 +20,7 @@ export interface Scene { canvas: { width: number; height: number }; background: 
 export interface Crop { left: number; top: number; right: number; bottom: number; aspect: number }
 /** The slide's own look. The editor has it in styles.css; a picture of a slide and the web page need it with them. */
 export const SLIDE_CSS = ".slide-text,.slide-placeholder{height:100%;width:100%;overflow:hidden;overflow-wrap:anywhere;white-space:pre-wrap;line-height:1.15;font-family:Arial,sans-serif;color:#172c25}" +
+  ".slide-caret{display:inline-block;width:0;height:1em;margin-left:.04em;border-left:.08em solid currentColor;vertical-align:text-bottom}" +
   ".slide-placeholder{color:#444;background:#e8e8e8;font-size:15px;padding:5px}.slide-text p{margin:0}" +
   ".slide-table{border-collapse:collapse;width:100%;font-size:14px;color:#172c25}.slide-table td{border:1px solid #777;padding:3px}";
 
@@ -71,26 +74,56 @@ export function styleText(node: HTMLElement, style: Style = {}): void {
   if (["left", "center", "right", "justify"].includes(style["align"])) node.style.textAlign = style["align"];
 }
 
+/** How many characters of the paragraphs (joined by one line break each) a typing effect shows at `typing.progress`. */
+export function typedLength(paragraphs: string[], typing: NonNullable<Command["typing"]>): number {
+  const full = paragraphs.join("\n"), progress = Math.min(1, Math.max(0, typing.progress));
+  if (progress >= 1) return full.length;
+  const ends: number[] = [];
+  if (typing.unit === "word") for (const m of full.matchAll(/\S+/g)) ends.push(m.index! + m[0].length);
+  else if (typing.unit === "line") {
+    let at = 0;
+    for (const text of paragraphs) { ends.push(at + text.length); at += text.length + 1; }
+  } else return Math.round(progress * full.length);
+  const count = Math.round(progress * ends.length);
+  return count ? ends[count - 1]! : 0;
+}
+
 const fits = new Map<string, number>();
 function textLayer(c: Command, style: Style): SVGElement {
   const { width, height } = c.bounds, pad = style.padding ?? (c.kind === "shape" ? 6 : 0);
   const body = h("div", { class: "slide-text" }), block = h("div");
   styleText(body, style);
-  const overflow = style.overflow_mode || "clip";
+  const overflow = style.text_fit === "grow" ? "visible" : style.overflow_mode || "clip";
   Object.assign(body.style, { boxSizing: "border-box", padding: pad+"px", display: "flex", flexDirection: "column",
     overflow: overflow === "clip" ? "hidden" : overflow === "scroll" ? "auto" : "visible",
     whiteSpace: style.wrap === false ? "pre" : "pre-wrap", justifyContent: ({top:"start",middle:"safe center",bottom:"safe end"} as Style)[style.vertical_align || (c.kind === "shape" ? "middle" : "top")] });
   block.style.flex = "none";
   if (c.kind === "shape" && !style.align) body.style.textAlign = "center";
-  for (const paragraph of c.payload.paragraphs || []) {
+  const typing = c.typing, paragraphs: any[] = c.payload.paragraphs || [];
+  const cut = typing ? typedLength(paragraphs.map((q) => (q.runs || []).map((r: any) => r.text || "").join("")), typing) : Infinity;
+  let caret = Boolean(typing?.cursor && typing.progress > 0 && typing.progress < 1), offset = 0;
+  for (const paragraph of paragraphs) {
     const p = h("p");
     styleText(p, paragraph.style);
     if (block.childElementCount) p.style.marginTop = (style.paragraph_spacing || 0)+"px";
     for (const run of paragraph.runs || []) {
-      const span = h("span", { text: run.text });
-      styleText(span, run.style);
-      p.append(span);
+      const text: string = run.text || "", shown = Math.max(0, Math.min(text.length, cut - offset));
+      const part = (value: string, hidden = false) => {
+        const span = h("span", { text: value });
+        styleText(span, run.style);
+        if (hidden) span.style.visibility = "hidden";
+        return span;
+      };
+      if (shown === text.length) p.append(part(text));
+      else {      // the rest keeps its place, so the words do not move while the rest is typed
+        if (shown) p.append(part(text.slice(0, shown)));
+        if (caret && cut <= offset + text.length) { p.append(h("span", { class: "slide-caret" })); caret = false; }
+        p.append(part(text.slice(shown), true));
+      }
+      if (caret && shown === text.length && cut === offset + text.length) { p.append(h("span", { class: "slide-caret" })); caret = false; }
+      offset += text.length;
     }
+    offset++;
     if (!p.textContent) p.append(h("br"));
     block.append(p);
   }

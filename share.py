@@ -185,7 +185,7 @@ def _outline(document, with_notes):
 # ------------------------------------------------------------------------------------------------- the web page
 def frame_parts(scene):
     return [
-        {k: c[k] for k in ("id", "bounds", "transform", "style", "reveal", "geometry", "morph") if k in c}
+        {k: c[k] for k in ("id", "bounds", "transform", "style", "reveal", "typing", "geometry", "morph") if k in c}
         for c in scene["commands"]
     ]
 
