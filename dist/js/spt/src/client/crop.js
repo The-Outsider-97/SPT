@@ -47,7 +47,7 @@ export function cropping(editor) {
         }
         surface.querySelector(`[data-object="${CSS.escape(state.id)}"]`)?.setAttribute("visibility", "hidden");
         const { full, win } = state;
-        const picture = () => s("image", { attrs: { x: full.x, y: full.y, width: full.width, height: full.height, preserveAspectRatio: "none", href: "/api/images/" + command.payload.asset_id } });
+        const picture = () => s("image", { attrs: { x: full.x, y: full.y, width: full.width, height: full.height, preserveAspectRatio: "none", href: editor.asset("/images/" + command.payload.asset_id) } });
         layer = s("g", { class: "crop-layer", attrs: { transform: place(command, command.bounds) } });
         const faint = picture();
         faint.setAttribute("opacity", ".3");
@@ -69,7 +69,7 @@ export function cropping(editor) {
             return editor.message("Select one unlocked picture to crop it.", true);
         const command = commandOf(o.id);
         const probe = new Image();
-        probe.src = "/api/images/" + command.payload.asset_id;
+        probe.src = editor.asset("/images/" + command.payload.asset_id);
         try {
             await probe.decode();
         }

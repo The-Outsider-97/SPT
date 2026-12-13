@@ -1,3 +1,5 @@
+import { clientFor, documentTabs, type View } from "./tabs.js";
+import { setAssetSource } from "./scene.js";
 import { timeline } from "./timeline.js";
 import { recovery, type SaveState } from "./recovery.js";
 import { uploads, accept } from "./uploads.js";
@@ -5,7 +7,7 @@ import { uploads, accept } from "./uploads.js";
  *  A change applies as soon as a field is left (as in SLAI Writer's ribbon), and every request runs in order on one queue. */
 import {
   ApiError, DEFAULT_APPEARANCE, appearanceControls, applyAppearance, confirmDialog, createClient, h, labelled, mountIcons, normaliseAppearance,
-  openDialog, openMenu, promptDialog, queryString, ribbonTabs, saveBlob, sidePanel, themeToggle, type Appearance,
+  openDialog, openMenu, queryString, ribbonTabs, saveBlob, sidePanel, themeToggle, type Appearance,
 } from "./kit.js";
 import { assistant } from "./assistant.js";
 import { clipboard } from "./clipboard.js";
@@ -17,7 +19,7 @@ import { motionPath } from "./path.js";
 import { display, notesOf, textOf, styleText } from "./scene.js";
 import { sharing, type ShareFormat } from "./share.js";
 import { slideList } from "./slidelist.js";
-import { snapLines } from "./snap.js";
+import { snapping } from "./snap.js";
 import { sounds, type SoundName } from "./sound.js";
 import { stage } from "./stage.js";
 import type { Editor, Op, SlideRef, State } from "./types.js";
@@ -26,7 +28,7 @@ const $ = <T extends HTMLElement = HTMLInputElement>(id: string): T => document.
 const input = (id: string): HTMLInputElement => $<HTMLInputElement>(id);
 const select = (id: string): HTMLSelectElement => $<HTMLSelectElement>(id);
 const button = (id: string): HTMLButtonElement => $<HTMLButtonElement>(id);
-const api = createClient({ slug: "spt" });
+let api = createClient({ slug: "spt" });
 const surface = document.getElementById("canvas") as unknown as SVGSVGElement;
 
 const selection = new Set<string>();
@@ -36,10 +38,9 @@ let appearance: Appearance = { ...DEFAULT_APPEARANCE };
 let pending = 0;
 let chain: Promise<void> = Promise.resolve();
 let navigating = false;
-let saved = sessionStorage.getItem("spt-saved") || "";
+let editFailure = 0;
 const version = () => ({ generation: model.generation, revision: model.revision });
-const signature = () => model.generation + "/" + model.revision;
-const dirty = () => Boolean(model) && (Boolean(inline) || drafts.size > 0 || pending > 0 || saved !== signature());
+const dirty = () => Boolean(model) && (Boolean(inline) || drafts.size > 0 || pending > 0 || tabs.dirty());
 const chosen = () => model.slide.elements.filter((o) => selection.has(o.id));
 const numeric = (id: string) => Number(input(id).value);
 const coord = (value: number) => Number(value.toFixed(3));
@@ -51,21 +52,24 @@ function message(value: string, error = false): void {
 }
 function markDirty(): void {
   journal.paint();
-  $("dirty").hidden = !(model && (drafts.size > 0 || saved !== signature()));
-}
-function markSaved(): void {
-  saved = signature();
-  sessionStorage.setItem("spt-saved", saved);
-  markDirty();
+  tabs.typing(Boolean(inline)||drafts.size>0);
+  $("dirty").hidden = !(model && (drafts.size > 0 || tabs.active()?.dirty));
 }
 const friendly = (e: unknown) => (e instanceof ApiError ? e.friendly : e instanceof Error ? e.message : String(e));
 
 /** Requests run one after another, so an edit made while another is travelling is neither lost nor sent with a stale revision. */
 function enqueue(task: () => Promise<void>): Promise<void> {
+  const origin=model?.generation;
   pending++;
-  chain = chain.then(task).catch(async (e: unknown) => {
+  chain = chain.then(async()=>{
+    if(origin!==model?.generation)throw Error("The originating presentation is no longer active.");
+    await task();
+  }).catch(async (e: unknown) => {
+    editFailure++;
     message(friendly(e), true);
-    if (e instanceof ApiError && e.status === 409) render(await api.get<State>("/document", { slide: model.slide.id }));
+    if (e instanceof ApiError && e.status === 409 && model) {
+      try {render(await api.get<State>("/document", { slide: model.slide.id }));} catch { /* closed elsewhere */ }
+    }
     else if (model) render(model);
   }).finally(() => { pending--; });
   return chain;
@@ -89,12 +93,12 @@ const listLabels = () => model.slides.map((s, i) => new Option(slideLabel(s, i),
 function render(next: State): void {
   effects.stop();
   model = next;
+  tabs.record(next);
   agents.changed();
   journal.changed();
   const slide = model.slide;
   readGroups(slide);
   resetSelection([...selection].filter((id) => slide.object_ids.includes(id)));
-  $("deckHeading").textContent = model.title;
   field("deckTitle", model.title);
   const position = model.slides.findIndex((s) => s.id === slide.id);
   $("position").textContent = `Slide ${position + 1} of ${model.slides.length}`;
@@ -247,8 +251,7 @@ function edit(operations: Op[] | (() => Op[]) = [], options: { action?: "undo" |
     typed = draftOperations();
   } catch (e) {
     message(friendly(e), true);
-    drafts.clear();
-    render(model);
+    editFailure++;
     return chain;
   }
   drafts.clear();
@@ -331,49 +334,28 @@ function history(action: "undo" | "redo"): Promise<void> {
 }
 const group = () => (canGroup(chosen()) ? edit([{ op: "group_elements", slide_id: model.slide.id, element_ids: [...selection], group_id: crypto.randomUUID() }]) : undefined);
 const ungroup = () => (canUngroup(chosen()) ? edit([{ op: "ungroup_elements", slide_id: model.slide.id, element_ids: [...selection] }]) : undefined);
-const lines = () => (input("snapLines").checked ? snapLines(model.scene.canvas, model.margins) : []);
+
 /* ------------------------------------------------------------------ files and the show */
-function save(asCopy=false, name?: string): Promise<void> {
+function downloadCopy(): Promise<void> {
   inline?.blur();
-  void crop.finish();
   void edit();
-  return enqueue(async () => {
-    const { blob, filename } = asCopy ? await api.download("/download",version()) : await api.download("/save",undefined,version());
-    const download = asCopy || !journal.destination();
-    if (download) saveBlob(blob,name || filename);
-    if (!asCopy) markSaved();
-    await journal.update();
-    message(download ? "Download started · "+(name||filename) : "Saved "+filename);
+  return enqueue(async()=>{
+    const result=await api.download("/download",version());
+    saveBlob(result.blob,result.filename);
   });
 }
-async function replaceOK(): Promise<boolean> {
-  await edit();
-  return !dirty() || confirmDialog({ title: "Replace this deck?", message: "It has changes you have not saved. Download a copy first if you want to keep them.", confirmLabel: "Replace", danger: true });
-}
-function adopt(next: State, note: string): void {
-  drafts.clear();
-  crop.close();
-  paths.close();
-  audio.stop();
-  keys.hide();
-  resetSelection();
-  render(next);
-  markSaved();
-  message(note);
-}
-async function newDeck(): Promise<void> {
-  if (await replaceOK()) await enqueue(async () => adopt(await api.post<State>("/new", version()), "New presentation"));
-}
-async function openDeck(file: File): Promise<void> {
-  if (await replaceOK()) await enqueue(async () => adopt(await api.upload<State>("/open" + queryString(version()), file), "Opened " + file.name));
-}
-function present(current: boolean): Promise<void> {
+function present(current: boolean, detached=false): Promise<void> {
+  const popup=detached?window.open("about:blank","spt-present-"+model.generation):null;
+  if(detached&&!popup){message("Allow pop-ups to present in a separate window.",true);return chain;}
+  const view=tabsView();
   finishTools();
   audio.stop();
   void edit();
   return enqueue(async () => {
     await api.post("/show/start", { ...version(), slide: current ? model.slide.id : null, reduced_motion: input("reduce").checked });
-    sessionStorage.setItem("spt-slide", model.slide.id);
+    await createClient({slug:"spt"}).post("/workspace",{generation:model.generation,view});
+    if(popup){popup.location.replace("/present.html?sid="+model.generation+"&window=1");return;}
+    sessionStorage.setItem("spt-show",model.generation);
     navigating = true;
     location.assign("/present.html");
   });
@@ -429,10 +411,12 @@ function shortcuts(): void {
 /* ------------------------------------------------------------------ the editor's parts */
 const editor: Editor = {
   get model() { return model; },
-  api, surface, selection, chosen, version, edit, enqueue, render, paintSelection, redraw, message, switchTo, addTextBox,
+  get snapping() { return snaps; },
+  asset: path=>"/api/docs/"+model.generation+path,
+  get api(){return api;}, surface, selection, chosen, version, edit, enqueue, render, paintSelection, redraw, message, switchTo, addTextBox,
   select: resetSelection,
 };
-const journal = recovery(editor,adopt,replaceOK,()=>drafts.size>0 || Boolean(inline));
+const journal = recovery(editor,(state,note)=>tabs.adopt(state,note),()=>drafts.size>0 || Boolean(inline),state=>tabs.update(state));
 const assets = uploads(editor,finishTools);
 let inline: HTMLTextAreaElement | null = null;
 let fresh = "";   // a text box just made: it goes again if it is left empty
@@ -472,7 +456,7 @@ function editText() {
   };
   area.onpointerdown = e=>e.stopPropagation();
   area.oncontextmenu = e=>e.stopPropagation();
-  area.oninput=()=>{journal.paint();fit();};
+  area.oninput=()=>{markDirty();fit();};
   area.onkeydown=e=>{
     if (e.key==="Escape" && !e.isComposing) { e.preventDefault(); area.blur(); surface.focus(); }
   };
@@ -485,7 +469,7 @@ function editText() {
     const toField = e.relatedTarget instanceof Element && e.relatedTarget.matches("input, textarea, select");   // typing into the panel instead
     if (isNew && !toField && !area.value.trim() && !textOf(now.payload).trim()) void edit([{op:"remove_element",element_id:item.id}],{},[]);
     else if (area.value!==old) void edit([{op:"set_text",element_id:item.id,text:area.value}]);
-    journal.paint();
+    markDirty();
   };
   fit();
   canvas.handles();   // none while the box is typed into
@@ -498,9 +482,9 @@ const audio = sounds(editor);
 const shares = sharing(editor, () => agents.beforeSharing());
 const effects = motion(editor, { soundFor: audio.forEffect, editPath: (id) => { resetSelection([id]); paintSelection(); void editPath(); } });
 const crop = cropping(editor);
+const snaps = snapping(editor,()=>keys.scene());
 const guides = marginLines(editor);
 const paths = motionPath(editor, {
-  lines,
   preview: () => effects.preview(),
   stopPreview: () => effects.stop(),
   showPanel: (open) => {
@@ -511,7 +495,7 @@ const paths = motionPath(editor, {
     $("pathSection").scrollIntoView({ block: "start" });
   },
 });
-const keys = timeline(editor,finishTools,()=>effects.stop(),lines,()=>canvas.handles());
+const keys = timeline(editor,finishTools,()=>effects.stop(),()=>{guides.paint();canvas.handles();});
 function cropPicture(): Promise<void> {
   if (keys.open()) keys.hide();
   paths.close();
@@ -524,8 +508,6 @@ async function editPath(): Promise<void> {
 }
 const canvas = stage(editor, {
   copies,
-  snap: () => input("snap").checked,
-  gridStep,
   settle: () => effects.stop(),
   editText,
   addEffectTo: () => reveal("animations", "effect"),
@@ -533,13 +515,57 @@ const canvas = stage(editor, {
   activeScene: () => keys.scene(),
   cropPicture: () => void cropPicture(),
   editPath: () => void editPath(),
-  lines,
+  addGuide: guides.add,
   grabLine: (e) => guides.grab(e),
   grouping: { can: () => canGroup(chosen()), canUndo: () => canUngroup(chosen()), group: () => void group(), ungroup: () => void ungroup() },
 });
-const agents = assistant(editor, {
-  output: $("assistantOutput"), language: select("proofLanguage"), scope: select("reviewScope"), finishTools,
-  show: () => { right.setOpen(true); $<HTMLDetailsElement>("assistantSection").open = true; $("assistantSection").scrollIntoView({ block: "start" }); },
+const agentPanels=new Map<string,{output:HTMLElement;agent:ReturnType<typeof assistant>;language:string;scope:string}>();
+let agents:ReturnType<typeof assistant>;
+const viewport=document.querySelector<HTMLElement>(".canvas-wrap")!;
+function tabsView():View {
+  return {slide:model.slide.id,selection:[...selection],zoom:numeric("zoom"),left:Math.max(0,viewport.scrollLeft),
+    top:Math.max(0,viewport.scrollTop),...keys.view()};
+}
+function mount(next:State,view:View){
+  if(model&&keys.open())keys.hide();
+  const old=agentPanels.get(model?.generation);
+  if(old){old.language=select("proofLanguage").value;old.scope=select("reviewScope").value;}
+  const id=next.generation;
+  let panel=agentPanels.get(id);
+  if(!panel){
+    const output=h("div",{class:"rbody",id:"assistantOutput",attrs:{"aria-live":"polite"}});
+    const agent=assistant(editor,{output,language:select("proofLanguage"),scope:select("reviewScope"),finishTools,
+      show:()=>{if(model?.generation!==id)return;right.setOpen(true);$<HTMLDetailsElement>("assistantSection").open=true;
+        $("assistantSection").scrollIntoView({block:"start"});}});
+    panel={output,agent,language:"en",scope:"deck"};
+    agentPanels.set(id,panel);
+  }
+  $("assistantOutput").replaceWith(panel.output);agents=panel.agent;
+  select("proofLanguage").value=panel.language;select("reviewScope").value=panel.scope;
+  api=clientFor(id);
+  setAssetSource(asset=>"/api/docs/"+id+"/images/"+asset);
+  audio.stop();snaps.clear();drafts.clear();fresh="";
+  resetSelection(view.selection||[]);
+  zoom(view.zoom||100);
+  render(next);keys.restore(view);
+  viewport.scrollLeft=view.left||0;viewport.scrollTop=view.top||0;
+  journal.use(next.tab.save);
+}
+const tabs=documentTabs(editor,{
+  capture:tabsView, mount, finish:async()=>{
+    const failures=editFailure;
+    inline?.blur();await crop.finish();paths.close();effects.stop();
+    await edit();
+    return failures===editFailure;
+  },
+  busy:()=>canvas.busy()||guides.busy(),
+  release:id=>{agentPanels.get(id)?.agent.reset();agentPanels.delete(id);},
+  queue:task=>enqueue(async()=>{
+    if(drafts.size||inline)throw Error("Finish the current edit before switching presentations.");
+    const panels=document.querySelectorAll<HTMLElement>(".app-work, #slidesPanel, #formatPanel, .ribbon-panel");
+    panels.forEach(el=>el.inert=true);
+    try{await task();}finally{panels.forEach(el=>el.inert=false);}
+  }),
 });
 /** Open the format panel at a section and put the cursor in one of its fields. */
 function reveal(section: string, id: string): void {
@@ -551,13 +577,13 @@ function reveal(section: string, id: string): void {
 
 /* ------------------------------------------------------------------ wiring */
 const on = (id: string, run: () => unknown) => { $(id).onclick = () => void run(); };
-on("fromDocument", agents.fromDocument);
-on("reviewAll", agents.all);
-on("slideChecks", agents.slides);
-on("agentStatus", agents.status);
-on("proofread", agents.proofread);
-on("privacyCheck", agents.privacy);
-on("agentChanges", agents.history);
+on("fromDocument", () => agents.fromDocument());
+on("reviewAll", () => agents.all());
+on("slideChecks", () => agents.slides());
+on("agentStatus", () => agents.status());
+on("proofread", () => agents.proofread());
+on("privacyCheck", () => agents.privacy());
+on("agentChanges", () => agents.history());
 on("addSlide", () => addSlide(false));
 on("duplicateSlide", () => addSlide(true));
 on("removeSlide", () => edit([{ op: "remove_slide", slide_id: model.slide.id }], {}, []));
@@ -576,7 +602,8 @@ on("group", group);
 on("ungroup", ungroup);
 on("undo", () => history("undo"));
 on("redo", () => history("redo"));
-on("saveDeck", save);
+on("saveDeck", () => tabs.save());
+on("presentWindow",()=>present(false,true));
 on("share", () => { finishTools(); return shares.open(); });
 on("cropImage", () => (crop.isOpen() ? crop.finish() : cropPicture()));
 on("cropImageField", cropPicture);
@@ -585,19 +612,14 @@ on("motionPathField", editPath);
 on("present", () => present(false));
 on("presentHere", () => present(true));
 on("presentEye", () => present(true));
-on("rename", async () => {
-  const title = await promptDialog({ title: "Rename presentation", label: "Presentation title", value: model.title, maxLength: 512, confirmLabel: "Rename" });
-  if (title) await edit([{ op: "rename_presentation", title }]);
-});
 on("menu", () => openMenu($("menu"), [
-  { label: "New", icon: "plus", run: () => void newDeck() },
+  { label: "New", icon: "plus", run: () => void tabs.create() },
   { label: "Open", icon: "folder-open", run: () => input("fileOpen").click() },
-  { label: "Save .spt", icon: "download", run: () => void save() },
-  { label: "Save As…", icon: "save", run: async () => {
-    const name=await promptDialog({title:"Save As",label:"Filename",value:model.title,maxLength:96,confirmLabel:"Download"});
-    if (name) void save(true,name.replace(/[\\/:*?"<>|]+/g,"_").replace(/\.spt$/i,"")+".spt");
-  } },
-  { label: "Download", icon:"download",run:()=>void save(true) },
+  { label: "Save .spt", icon: "save", run: () => void tabs.save() },
+  { label: "Save As…", run: () => void tabs.save(true) },
+  { label: "Save all", icon:"save",run:()=>void tabs.saveAll() },
+  { label: "Download", icon:"download",run:()=>void downloadCopy() },
+  { label: "Reopen last closed", icon:"history",run:()=>void tabs.reopen() },
   { label: "Autosave", icon: "settings", run: journal.settings },
   { label: "Recover presentation", icon: "history", run: () => void journal.browse() },
   { label: "Share…", icon: "upload", run: () => { finishTools(); void shares.open(); } },
@@ -609,9 +631,9 @@ on("menu", () => openMenu($("menu"), [
   { label: "Keyboard shortcuts", icon: "info", run: shortcuts },
 ], { label: "Main menu" }));
 input("fileOpen").onchange = () => {
-  const file = input("fileOpen").files?.[0];
+  const files = Array.from(input("fileOpen").files||[]);
   input("fileOpen").value = "";
-  if (file) void openDeck(file);
+  void tabs.open(files);
 };
 for (const el of document.querySelectorAll<HTMLInputElement>("[data-edit]")) {
   el.addEventListener("input", () => { drafts.add(el.id); markDirty(); });
@@ -643,7 +665,7 @@ window.addEventListener("keydown", (e) => {
   if (!model) return;
   const mod = e.ctrlKey || e.metaKey, key = e.key.toLowerCase(), target = e.target as Element;
   if (target.closest("dialog, .menu")) return;
-  if (mod && key === "s") { e.preventDefault(); void save(); return; }
+  if (mod && key === "s") { e.preventDefault(); void tabs.save(e.shiftKey); return; }
   if (e.key === "F5") { e.preventDefault(); void present(e.shiftKey); return; }
   if (target.closest("input, textarea, select")) return;
   if (mod && key === "g") { e.preventDefault(); void (e.shiftKey ? ungroup() : group()); return; }
@@ -688,10 +710,9 @@ async function start(): Promise<void> {
   applyAppearance(appearance, "soft");
   theme.paint();
   mountIcons(document, config.pictures);
-  render(await api.get<State>("/document", { slide: sessionStorage.getItem("spt-slide") }));
-  journal.start(config.save);
-  if (!saved.startsWith(model.generation + "/")) markSaved();
-  message(dirty() ? "Changes in memory · Save .spt to keep a copy" : "Ready");
+  const warning=await tabs.start();
+  journal.start(model.tab.save);
+  message(warning||(dirty()?"Changes in memory · Save .spt to keep a copy":"Ready"),Boolean(warning));
   window.dispatchEvent(new CustomEvent("slai:ready"));
 }
 start().catch((e: unknown) => {

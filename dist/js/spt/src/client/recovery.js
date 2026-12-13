@@ -1,5 +1,5 @@
 import { confirmDialog, h, labelled, openDialog } from "./kit.js";
-export function recovery(editor, adopt, replaceOK, dirty) {
+export function recovery(editor, adopt, dirty, updated) {
     const status = document.getElementById("saveState");
     let state, recovered = "", timer = 0;
     function paint() {
@@ -17,7 +17,11 @@ export function recovery(editor, adopt, replaceOK, dirty) {
     async function update() {
         clearTimeout(timer);
         try {
-            state = await editor.api.get("/save");
+            const response = await editor.api.get("/save");
+            if (response.generation !== editor.model.generation)
+                return;
+            state = response;
+            updated(state);
             paint();
         }
         catch {
@@ -34,16 +38,17 @@ export function recovery(editor, adopt, replaceOK, dirty) {
     function settings() {
         const pref = state.settings;
         const enabled = h("input", { type: "checkbox", checked: pref.enabled }), startup = h("input", { type: "checkbox", checked: pref.startup });
+        const restore = h("input", { type: "checkbox", checked: pref.restore, id: "restoreWorkspace" });
         const interval = h("select", {}, ...[30, 60, 300, 600, 900, 1800, 3600].map(n => new Option(n === 30 ? "30 seconds" : n / 60 + " min", String(n))));
         interval.value = String(pref.interval);
         const keep = h("input", { type: "number", value: String(pref.retention), attrs: { min: 1, max: 20 } });
         openDialog({ title: "Autosave and recovery", body: [
                 labelled("Enable autosave", enabled), labelled("Maximum interval", interval), labelled("Recovery copies per session (1–20)", keep),
-                labelled("Offer recovery on startup", startup), h("p", { text: status.title }),
+                labelled("Offer recovery on startup", startup), labelled("Restore open presentations and views on startup", restore), h("p", { text: status.title }),
                 h("button", { class: "btn", type: "button", text: "Browse recovery copies", on: { click: () => void browse() } })
             ],
             actions: [{ label: "Apply", kind: "primary", run: async () => {
-                        state = await editor.api.post("/autosave", { enabled: enabled.checked, interval: Number(interval.value), retention: keep.valueAsNumber, startup: startup.checked });
+                        state = await editor.api.post("/autosave", { enabled: enabled.checked, interval: Number(interval.value), retention: keep.valueAsNumber, startup: startup.checked, restore: restore.checked });
                         changed();
                         return true;
                     } }] });
@@ -74,13 +79,12 @@ export function recovery(editor, adopt, replaceOK, dirty) {
                                 row.remove();
                             }
                             else {
-                                if (!await replaceOK())
-                                    return;
+                                await editor.edit();
                                 const next = await editor.api.post("/recovery", { ...editor.version(), session, action,
                                     snapshot: action === "recover" && picker.value ? Number(picker.value) : null });
                                 dialog.close();
                                 recovered = next.generation;
-                                adopt(next, "Recovered presentation · save a copy to keep it");
+                                await adopt(next, "Recovered presentation · save a copy to keep it");
                                 await update();
                             }
                         }
@@ -100,10 +104,10 @@ export function recovery(editor, adopt, replaceOK, dirty) {
                 noCancel: true, actions: [{ label: "Close", run: () => true }] });
     }
     status.onclick = settings;
-    return { changed, paint, settings, browse, update, start: (initial) => {
+    return { changed, paint, settings, browse, update, use: (s) => { state = s; changed(); }, start: (initial) => {
             state = initial;
             paint();
-            if (state.settings.startup)
+            if (state.settings.startup && !state.settings.restore)
                 void browse(true).catch(e => editor.message(String(e), true));
         }, destination: () => state?.destination };
 }

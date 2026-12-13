@@ -16,7 +16,7 @@ export function uploads(editor: Editor, settle: () => void) {
   const search = $("assetSearch"), filter = $("assetType"), sort = $("assetSort");
   let all: Entry[] = [], limit = 48;
   const kind = (a: Entry) => a.unit ? "drawing" : "image";
-  const image = (a: Entry) => h("img", { attrs: { loading: "lazy", src: "/api/uploads/"+a.id, alt: a.alt, draggable: "false" } });
+  const image = (a: Entry) => h("img", { attrs: { loading: "lazy", src: editor.asset("/uploads/"+a.id), alt: a.alt, draggable: "false" } });
   const button = (text: string, fn: () => void) => h("button", {type:"button", class:"btn small ghost", text, on:{click:fn}});
   const report = (error: unknown) => { info.textContent = message(error); editor.message(message(error), true); };
   async function manage(a: Entry, action: string) {
@@ -97,6 +97,7 @@ export function uploads(editor: Editor, settle: () => void) {
       e.preventDefault();
       e.dataTransfer.dropEffect = "copy";
       zone.classList.add("drop-ready");
+      if(insert)editor.snapping.point(localPoint(editor.surface,e),e.altKey);
     });
     zone.addEventListener("dragleave", ev => {
       if (!zone.contains((ev as DragEvent).relatedTarget as Node)) zone.classList.remove("drop-ready");
@@ -107,7 +108,8 @@ export function uploads(editor: Editor, settle: () => void) {
       if (!d || !relevant(d)) return;
       e.preventDefault();
       const id = d.getData(type);
-      void importFiles(Array.from(d.files),insert,insert?localPoint(editor.surface,e):undefined,id?[id]:[]);
+      void importFiles(Array.from(d.files),insert,insert?editor.snapping.point(localPoint(editor.surface,e),e.altKey):undefined,id?[id]:[]);
+      editor.snapping.clear();
     });
   }
   return {refresh:()=>{if(!panel.hidden) void refresh().catch(report);}};

@@ -4,6 +4,14 @@ Open, edit and present native `.spt` decks in a local browser. The app runs from
 
 [Three-slide example](examples/authoring-motion.spt) · [Form in motion](examples/morph-studio.spt) · [Branching review](examples/courtyard-review.spt)
 
+### Guides, snapping and multiple presentations
+
+Use the [paired setup instructions](docs/AUTHORING.md#run-the-paired-application) with [SLAI #129](https://github.com/The-Outsider-97/SLAI/pull/129). The separate SPT editor needs that native guide and clipboard support.
+
+Open several decks from **Menu → Open**. Add guides in **View**, snap a shape into place, then copy selected objects or linked slides to another tab. Enable startup restoration in **Menu → Autosave**. Each tab keeps its own history, review results and presentation session.
+
+[Workspace guide](docs/AUTHORING.md#work-across-presentations) · [Guides and snapping](docs/AUTHORING.md#guides-and-snapping) · [Tests, measurements and changed files](docs/VERIFICATION.md#guides-and-multiple-presentations)
+
 ### Morph objects, editable text and slides
 
 Try [Form in motion](examples/morph-studio.spt). Select two objects and choose **Home → Morph to object**. Chain builds in **Motion**, or duplicate a slide and choose **Transition → Morph**. Use **Morph pairs** for explicit links, uncertain suggestions, exclusions and previews. Native decks keep the original objects and their usual undo and recovery behavior. Use HTML for portable playback. PowerPoint export substitutes Fade for the slide transition and leaves out object morphs.
@@ -44,8 +52,8 @@ SPT uses SLAI Writer’s layout, built from the shared kit in `applications/tool
 
 | Place | What is there |
 |---|---|
-| Top bar | Menu (New, Open, Save, Share, Print, Present, Settings, shortcuts), Save, Undo, Redo, the slide selector, the presentation name (click to rename), **Share**, **Present** and the light/dark switch. |
-| Ribbon | **Home** (slide, insert, group and stacking actions), **Design** (title, size, background), **Transition**, **Sound**, **Slide show**, **View** (grid, snap lines, margins) and **Assistant** (SLAI agents). |
+| Top bar | Menu (New, Open, Save, Share, Print, Present, Settings, shortcuts), Save, Undo, Redo, the slide selector, the presentation tabs (right-click for actions), **Share**, **Present** and the light/dark switch. |
+| Ribbon | **Home** (slide, insert, group and stacking actions), **Design** (title, size, background), **Transition**, **Sound**, **Slide show**, **View** (grid, guides, snapping and margins) and **Assistant** (SLAI agents). |
 | Left panel | Slide thumbnails (drag to reorder, right-click for the slide menu) and the add-slide button. |
 | Right panel | **Assistant**, **Slide**, **Objects**, **Arrange selection** and **Animation sequence**. |
 | Status bar | Uploads, save status and recovery settings, slide number, size, messages, preview, fit and zoom. |
@@ -74,7 +82,9 @@ The same native file can be opened through **Menu → Open**. [Download the cour
 | Arrange a selection | Shift-click objects, drag a box around them from an empty part of the slide, or use the multiple-selection list. Align a single object to the slide, align several to their combined bounds, or distribute three or more with equal gaps. Alignment works on unlocked, axis-aligned, unscaled top-level objects; a group moves as one. |
 | Group objects | Select two or more and press **Ctrl+G**, **Group** on the Home tab, or **Group** in the right-click menu. A click selects the whole group, which moves, resizes from its corners, copies and aligns as one. Double-click to work on one member. **Ctrl+Shift+G** or **Ungroup** separates them. A new effect goes to every member; spin and grow turn each member around its own centre. Grouping a group with another object makes one group. |
 | Move several objects at once | Select them, or their group, and choose **Motion path**: they travel the same route at the same time. For effects or different routes, tick **Same time as the one above** in **Animation sequence**. |
-| Snap lines | While you drag or resize, an object snaps to the horizontal and vertical centre of the slide and to the margins. The line is light red when the object's centre is on it and orange-yellow when an edge is. Hold **Alt** to move freely, or untick **Snap to centre and margins** on the **View** tab. Path points snap too. |
+| Snap lines | In **View**, enable snapping and choose targets in **Snap settings**. Drag near a slide edge, center, margin, guide, object edge, vertex or matching gap. Use **Alt** for free placement. |
+| Custom guides | Select **All slides** or **This slide** and add a horizontal or vertical guide. Shift-select lines to drag together. **Manage guides** edits precise positions, names, colors, scope, visibility, snapping and locks. |
+| Switch decks | Use **Menu > Open**, drop files on the tab strip or press **+**. Right-click for Save As, Rename, Duplicate and close options. Use **Save all** for changed presentations. |
 | Margins | On the **View** tab, tick **Show margins**, then type Top, Bottom, Left and Right in points, or drag a dashed line on an empty part of the slide. One set applies to all slides and is saved in the file. Margins never appear in the show or in copies. |
 | Add effects | Select one or more objects and open **Animation sequence**. Entrances: appear, fade, fly in from four sides, float, zoom, grow and turn, rotate, spiral, drop, spring, slide in and settle, bounce, wipe, and type letter by letter, word by word or line by line (for a text box, or a shape with text; a cursor follows the typing, and the time suggested fits the words). Emphasis: pulse, heartbeat, grow, shrink, spin, turn a quarter or half, teeter, swing, jelly, tada, jump, shake, flash, dim, change fill color. Exits: the matching ways out, and erase letter by letter or word by word. Choose when each starts, its duration, delay, movement (even, slow start or end, overshoot, wind up, bounce, spring) and how many times it repeats; reorder, retime or remove it. **Preview effects** plays them on the editing slide. |
 | Choose a transition | On the **Transition** tab: fade, fade through black, push, cover, uncover, wipe, split, blinds, flip, circle, diamond, clock, dissolve, zoom or spin. **Preview** plays it; **Apply to all slides** copies it to the whole deck. |
@@ -90,7 +100,7 @@ The same native file can be opened through **Menu → Open**. [Download the cour
 | Animate properties | Select one object, choose **Motion**, move the playhead and set a key. Enable **Edit keyframes** to record gestures. Use **Vertices** for compatible outlines and **Motion path** to draw a route. |
 | Save and recover an edit | Ctrl/Cmd+S saves to the authorized file or downloads a deck. The save indicator identifies the destination. Open **Menu > Recover presentation** to inspect previous sessions. |
 
-A deck that uses the newer transitions, the movement effects, motion paths, the bounce, spring and overshoot movements, typing effects, text boxes that grow with their words, cropping or sound records that in the file, so an older SPT says it cannot open it rather than showing it wrongly. Decks without them are written as before.
+A deck that uses custom guides, the newer transitions, the movement effects, motion paths, the bounce, spring and overshoot movements, typing effects, text boxes that grow with their words, cropping or sound records that in the file, so an older SPT says it cannot open it rather than showing it wrongly. Decks without them are written as before.
 
 ## The Assistant
 
@@ -125,7 +135,7 @@ The comparison uses this editor and player on SLAI v2.5 and Microsoft’s docume
 
 | Workflow | SPT on SLAI v2.5 | PowerPoint for Microsoft 365 |
 |---|---|---|
-| Arrange a design review | Thumbnails, object list, numerical coordinates, an adjustable grid, box selection, grouping, snap lines to the slide centre and margins, margin lines, stacking order, alignment and equal gaps. | Supports multi-object alignment and distribution, visible gridlines, fixed guides and smart guides while dragging. [Microsoft guide](https://support.microsoft.com/en-us/powerpoint/training/guides-for-arranging-things-on-a-slide) |
+| Arrange a design review | Thumbnails, object list, numerical coordinates, an adjustable grid, box selection, grouping, scoped custom guides, object and geometry snapping, margins, stacking order, alignment and equal gaps. | Supports multi-object alignment and distribution, visible gridlines, fixed guides and smart guides while dragging. [Microsoft guide](https://support.microsoft.com/en-us/powerpoint/training/guides-for-arranging-things-on-a-slide) |
 | Reveal content in stages | 50 entrance, emphasis and exit effects and multi-point motion paths (curved, turning, repeating), with trigger, delay, duration, movement, repeat, order, sound and an in-editor preview. 16 slide transitions, including Morph. | Supports click, with-previous and after-previous starts, timing and order, with a broader library of entrance, exit, motion and emphasis effects. [Microsoft guide](https://support.microsoft.com/en-us/powerpoint/training/animate-text-or-objects) |
 | Transform objects | Same-slide shape and text tracks, cross-slide pairs, arc anchors, sparse deformation keys and explicit fallback diagnostics. | [Microsoft documents](https://support.microsoft.com/en-us/powerpoint/morph-transition-tips-and-tricks) object, word and character transitions, including named object matching. |
 | Take a question or detour | Text or shapes can link to a specific slide, including a hidden detail. Back restores the actual branch point and previous cue state. Actions are declarative internal destinations. | Action buttons can target specific slides, other presentations or web pages, among other actions. [Microsoft guide](https://support.microsoft.com/en-us/powerpoint/add-commands-to-your-presentation-with-action-buttons) |

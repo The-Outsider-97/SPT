@@ -4,7 +4,7 @@ body { overflow: hidden; }
 
 .canvas-wrap { flex: 1; min-height: 0; display: grid; align-content: safe center; justify-content: safe center; grid-template-columns: 100%; padding: 1.2rem; overflow: auto; container-type: size; }
 /* "Fit": as wide as the workspace, but never taller than it. --ratio is the slide's width over its height. */
-.paper { width: min(100%, calc((100cqh) * var(--ratio, 1.7778))); height: auto; justify-self: center; display: block; touch-action: none; user-select: none; filter: drop-shadow(0 3px 10px rgba(0, 0, 0, .22)); }
+.paper { width: min(100%, calc((100cqh) * var(--ratio, 1.7778))); height: auto; justify-self: safe center; display: block; touch-action: none; user-select: none; filter: drop-shadow(0 3px 10px rgba(0, 0, 0, .22)); }
 .paper.zoomed { width: var(--zoom); }
 .paper:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 0; }
 
@@ -215,3 +215,45 @@ dialog.morph-editor {width:min(69rem,95vw);max-width:95vw;max-height:92vh;paddin
 #morphScrub {accent-color:var(--accent);margin:.6rem 0}
 .morph-editor [hidden] {display:none!important}
 @media (max-width:800px){.morph-body{grid-template-columns:minmax(0,1fr)}}
+
+/* Document tabs stay in the shared top bar. Only the active editor mounts its canvas. */
+.deck-strip, #deckTabs, .deck-item, .deck-tab, .deck-close {display:flex;align-items:center;min-width:0}
+.deck-strip {flex:1;gap:.32rem;margin:0 .25rem}
+#deckTabs {gap:.22rem;overflow-x:auto;scrollbar-width:thin;padding:.18rem}
+.deck-item {flex:none;gap:.12rem;padding:0 .26rem 0 .45rem;border:1px solid transparent;border-radius:9px;background:#f4f5f6;color:#4f575d}
+.deck-item.active {border-color:#b4d2c8;color:#164d40;background:#e6f4ee;box-shadow:inset 0 -2px #267662}
+.deck-item:hover {border-color:#98aaa5}
+.deck-tab,.deck-close {font:inherit;cursor:pointer;background:transparent;border:0;color:inherit;justify-content:center;box-shadow:none}
+.deck-tab {height:2.1rem;gap:.38rem;font-size:.81rem;padding:0 .18rem;max-width:14rem}
+.deck-tab svg {flex:none;width:1rem;height:1rem}
+.deck-tab span:first-of-type {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.deck-tab[aria-selected="true"] {font-weight:650}
+.deck-close {width:1.55rem;height:1.55rem;border-radius:.42rem;padding:0;font-size:1.1rem}
+.deck-close:hover {background:#0001}
+.deck-tab:focus-visible,.deck-close:focus-visible {outline:2px solid #166959;outline-offset:-1px}
+.deck-tab .edit-dot {font-size:.64rem;color:#167961}
+.deck-tab .save-error {font-weight:800;color:#b11c25}
+#newDeck {flex:none}
+.deck-strip.drop-ready {outline:2px dashed #167961}
+.custom-guides, .snap-guides {pointer-events:none}
+.custom-guide {stroke-width:1.25;stroke-dasharray:8 3;vector-effect:non-scaling-stroke}
+.custom-guide.fixed {stroke-dasharray:2 3}
+.custom-guide.selected {stroke-width:2.5}
+.snap-target,.snap-dot {stroke:#d92b61;stroke-width:2;vector-effect:non-scaling-stroke;fill:#fff}
+.snap-measure {paint-order:stroke;stroke:#fff;stroke-width:3px;fill:#902845;font-weight:650}
+.guide-actions {display:flex;flex-wrap:wrap;gap:.4rem}
+.guide-list {overflow:auto;max-height:52vh}
+.guide-row {display:grid;grid-template-columns:1.3rem minmax(7rem,1.3fr) 7rem 3.6rem minmax(7rem,1fr) repeat(3,3.2rem);gap:.5rem;align-items:center;padding:.65rem .16rem;border-bottom:1px solid var(--e-line)}
+.guide-row label {display:grid;gap:.32rem;font-size:.78rem;min-width:0}
+.guide-row input:not([type=checkbox]), .guide-row select {min-width:0;width:100%}
+.snap-options {display:grid;grid-template-columns:repeat(auto-fit,minmax(11rem,1fr));gap:.6rem}
+.snap-options label {display:flex;gap:.5rem;justify-content:space-between;align-items:center}
+#tabView .ribbon-controls {flex-wrap:nowrap}
+@media (max-width:920px){.app-top #slidePick {display:none}.deck-tab{max-width:10rem}}
+@media (max-width:610px){.app-top {flex-wrap:wrap}.deck-strip {order:10;flex-basis:100%}.guide-row{grid-template-columns:repeat(4,minmax(3rem,1fr))}}
+[data-theme="dark"] .deck-item {background:var(--e-rail);color:inherit}
+[data-theme="dark"] .deck-item.active {border-color:#69ceae;background:#173f39;color:#e3fff8}
+[data-theme="dark"] .deck-tab .edit-dot {color:#81dbbe}
+[data-theme="dark"] .deck-tab .save-error {color:#ff9797}
+@media (forced-colors:active){.deck-item.active {outline:2px solid Highlight}.custom-guide,.snap-line,.snap-target {stroke:CanvasText}}
+@media print {.custom-guides,.margin-layer,.snap-guides,.margin-readout {display:none}}

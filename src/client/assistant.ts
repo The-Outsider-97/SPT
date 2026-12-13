@@ -34,13 +34,13 @@ export function assistant(editor: Editor, parts: Parts) {
 
   /** Run one agent task, showing that it is working and then what it found or why it could not. */
   async function ask<T>(working: string, task: () => Promise<T>, done: (result: T) => void): Promise<void> {
-    const mine = ++turn;
+    const mine = ++turn, origin=editor.model.generation;
     review.cancel();
     parts.show();
     show(note(`${working} The first use of an agent can take a minute.`));
     try {
       await editor.edit();
-      if (mine !== turn) return;
+      if (mine !== turn || origin!==editor.model.generation) return;
       const result = await task();
       if (mine !== turn) return;
       done(result);
@@ -48,13 +48,14 @@ export function assistant(editor: Editor, parts: Parts) {
     } catch (e) {
       if (mine !== turn) return;
       show(note(reasonOf(e), true));
-      editor.message("The agent could not finish", true);
+      if(origin===editor.model.generation)editor.message("The agent could not finish", true);
     }
   }
 
   /* ------------------------------------------------------------------------------------------------- Reader Agent */
   function fromDocument(): void {
     parts.finishTools();
+    const origin=editor.model.generation, api=editor.api;
     const file = h("input", { type: "file", id: "documentFile", accept: ".docx,.pdf,.md,.txt,.html" });
     const status = h("p", { class: "muted", attrs: { role: "status" } });
     const dialog = openDialog<Outline>({
@@ -66,14 +67,15 @@ export function assistant(editor: Editor, parts: Parts) {
         status.textContent = "Reading the document. The first use can take a minute.";
         try {
           await editor.edit();
-          return await editor.api.upload<Outline>("/assistant/outline" + queryString({ name: picked.name, ...editor.version() }), picked);
+          if(editor.model.generation!==origin)throw Error("Return to the original presentation.");
+          return await api.upload<Outline>("/assistant/outline" + queryString({ name: picked.name, ...editor.version() }), picked);
         } catch (e) {
           status.textContent = "";
           throw Error(reasonOf(e));
         }
       } }],
     });
-    void dialog.result.then((outline) => { if (outline) choose(outline); });
+    void dialog.result.then((outline) => { if (outline && editor.model.generation===origin) choose(outline); });
   }
 
   function choose(outline: Outline): void {
@@ -110,7 +112,9 @@ export function assistant(editor: Editor, parts: Parts) {
 
   /** Send an accepted proposal through the edit queue; say so if it could not be written to the record. */
   async function apply(path: string, body: Record<string, unknown>, done: (next: Applied) => string): Promise<boolean> {
+    const origin=editor.model.generation;
     await editor.edit();
+    if(editor.model.generation!==origin)return false;
     let ok = false;
     await editor.enqueue(async () => {
       const next = await editor.api.post<Applied>(path, { ...editor.version(), slide: editor.model.slide.id, ...body });

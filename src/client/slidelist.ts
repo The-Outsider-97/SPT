@@ -67,6 +67,7 @@ export function slideList(editor: Editor, list: HTMLElement, copies: Clipboard) 
     openMenu(anchor, [
       { label: "Cut", icon: "cut", disabled: onlyOne(), run: () => void copies.copySlide(slide.id, true) },
       { label: "Copy", icon: "copy", run: () => void copies.copySlide(slide.id) },
+      { label: "Copy slides together…", icon:"copy", run:()=>void copies.copySlides(slide.id) },
       { label: "Copy its contents", icon: "copy", run: () => void copies.copyContents(slide.id) },
       { label: clip?.kind === "elements" ? `Paste ${clip.label} here` : "Paste after", icon: "paste", disabled: !clip, run: () => void copies.paste(slide.id) },
       "separator",

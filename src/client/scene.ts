@@ -26,8 +26,10 @@ export const SLIDE_CSS = ".slide-text,.slide-placeholder{height:100%;width:100%;
 
 let assetSource = (id: string): string => "/api/images/" + id;
 /** Where pictures come from: the server while editing, embedded data in an export. */
-export function setAssetSource(source?: (id: string) => string): void {
+export function setAssetSource(source?: (id: string) => string) {
+  const prior = assetSource;
   assetSource = source ?? ((id) => "/api/images/" + id);
+  return prior;
 }
 
 /** Where the kept part of a cropped picture sits in a frame of width × height, following the picture's fit. */
@@ -41,6 +43,13 @@ export function shownBox(crop: Crop, fit: string, width: number, height: number)
 
 export interface Vertex { id: string; x: number; y: number; cx?: number; cy?: number; dx?: number; dy?: number }
 export interface Geometry { closed: boolean; component?: string; vertices: Vertex[] }
+export function outlineOf(item: Pick<Command, "kind" | "payload">): Geometry | undefined {
+  if (item.payload.geometry) return item.payload.geometry;
+  if (item.kind==="sdrw") return item.payload.view?.outline;
+  if (item.kind!=="shape" || item.payload.shape==="ellipse") return;
+  const pts = item.payload.shape==="triangle" ? [[.5,0],[1,1],[0,1]] : [[0,0],[1,0],[1,1],[0,1]];
+  return {closed:true,vertices:pts.map(([x,y],i)=>({id:String(i),x,y}))};
+}
 export function outlinePath(g: Geometry, width: number, height: number): string {
   const part = (v: Vertex) => v.cx === undefined ? "L" : v.dx === undefined
     ? "Q " + v.cx*width + " " + v.cy!*height + " "

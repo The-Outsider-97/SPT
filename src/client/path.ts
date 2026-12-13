@@ -4,7 +4,7 @@
 import { h, replace, s } from "./kit.js";
 import { closeModeBar, localPoint, modeBar, modeButton, pixel, takeOver } from "./mode.js";
 import type { Bounds, Command } from "./scene.js";
-import { REACH, clearHits, hits, outline, pull, shifted, showHits, union, type Line } from "./snap.js";
+import { clearHits, outline, union } from "./snap.js";
 import type { Editor, Item, Track } from "./types.js";
 
 /** Offset from the object's position, in points, and the seconds taken to get there from the point before. */
@@ -102,7 +102,7 @@ function anglesOf(points: Point[], options: Options): number[] {
   return out;
 }
 
-export function motionPath(editor: Editor, hooks: { preview(): void; stopPreview(): void; showPanel(open: boolean): void; lines(): Line[] }) {
+export function motionPath(editor: Editor, hooks: { preview(): void; stopPreview(): void; showPanel(open: boolean): void; }) {
   const surface = editor.surface;
   let state: State | null = null;
   let drag: Drag | null = null;
@@ -376,14 +376,14 @@ export function motionPath(editor: Editor, hooks: { preview(): void; stopPreview
       drag.moved = true;
       if (drag.control!==undefined) {
         const a=drag.control, h=drag.from.handles!.slice();
-        h[a]=round(h[a]+dx);h[a+1]=round(h[a+1]+dy);
+        const box=frameOf(state.ids), cx=box.x+box.width/2, cy=box.y+box.height/2;
+        const hit=editor.snapping.point({x:cx+h[a]+dx,y:cy+h[a+1]+dy},e.altKey,state.ids);
+        h[a]=round(hit.x-cx);h[a+1]=round(hit.y-cy);
         state.points[drag.index]={...drag.from,handles:h};drawRoute();return;
       }
       let x = drag.from.x + dx, y = drag.from.y + dy;
-      const box = frameOf(state.ids), lines = e.altKey ? [] : hooks.lines();
-      const near = pull(shifted(box, x, y), lines, REACH * pixel(surface));
-      x = round(x + (near.dx ?? 0), 3);
-      y = round(y + (near.dy ?? 0), 3);
+      const resolved=editor.snapping.move(state.ids,x,y,e.altKey);
+      x=round(resolved.dx,3);y=round(resolved.dy,3);
       const point = { ...drag.from, x, y };
       if (drag.sketch) {
         const prev=state.points[drag.index-1]||drag.from;
@@ -397,7 +397,7 @@ export function motionPath(editor: Editor, hooks: { preview(): void; stopPreview
       points[drag.index] = point;
       state.points = points;
       drawRoute();
-      showHits(surface, hits(shifted(box, x, y), lines), editor.model.scene.canvas);
+
     },
     up(e) {
       if (!drag || drag.pointer !== e.pointerId || !state) return;

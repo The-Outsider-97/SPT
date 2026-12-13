@@ -15,7 +15,7 @@ const lettering = ["font_size", "font_weight", "font_family", "text_color", "ita
 const styleMap = { fill_color: "fill", stroke_color: "stroke", text_color: "color" };
 const defaults = { font_family: "Arial", font_size: 24, font_weight: 400, opacity: 1, stroke_width: 1, stroke_color: "#26394a",
     fill_color: "#427865", text_color: "#172c25", italic: false, underline: false, strike: false, line_spacing: 1.15, pivot_x: .5, pivot_y: .5 };
-export function timeline(editor, finish, stopFX, lines, handles) {
+export function timeline(editor, finish, stopFX, handles) {
     const panel = $("timeline"), prop = select("timeProp"), scrub = $("scrub"), key = $("timeKey"), record = $("timeRecord");
     let time = 0, slide = "", target = "", displayed, raf = 0, seq = 0, starts = {}, duration = 0;
     let draft = "";
@@ -33,7 +33,7 @@ export function timeline(editor, finish, stopFX, lines, handles) {
     const at = (t, k) => start(t) + k.offset * (t.duration ?? 1);
     const selected = (t) => t?.keyframes?.find(k => close(at(t, k), time));
     const msg = (text) => { $("timeHint").textContent = text; };
-    const vertex = vertices(editor, command, lines, recording, (g) => {
+    const vertex = vertices(editor, command, recording, (g) => {
         const item = single();
         if (recording())
             void apply({ geometry: g });
@@ -543,5 +543,18 @@ export function timeline(editor, finish, stopFX, lines, handles) {
         curve();
     };
     graph.onpointercancel = graph.onpointerup = () => { handle = -1; };
-    return { changed, hide, open, scene, capture, recording, paint: vertex.paint, stop, reset };
+    function view() { return { timeline: open(), time, timeZoom: n("timeZoom") }; }
+    function restore(v) {
+        $("timeZoom").value = String(v.timeZoom || 1);
+        $("timeWidth").style.width = (n("timeZoom") * 100) + "%";
+        if (!v.timeline)
+            return;
+        panel.hidden = false;
+        previous = "";
+        slide = "";
+        changed();
+        if (v.time)
+            void seek(v.time, true);
+    }
+    return { changed, hide, open, scene, capture, recording, paint: vertex.paint, stop, reset, view, restore };
 }

@@ -1,6 +1,8 @@
 """Single-user editor adapter. Native validation, history and playback live in SPT."""
 
+import os
 import re
+from hashlib import sha256
 from contextlib import contextmanager, nullcontext
 from functools import wraps
 from pathlib import Path
@@ -28,7 +30,7 @@ from math import ceil, isfinite
 from src.utils.spt import MIME_TYPE, ConflictError, SPTDocument, SPTError
 
 from . import share, sounds
-from .workspace import AutoSave, DEFAULTS
+from .workspace import AutoSave, DEFAULTS, Sessions, Workspace, label
 from src.utils.presentation_formats.spt_visual import LIMIT, MIMES
 from .assistant import Assistant
 from .review import Scope, corrections, deck_texts, slide_checks
@@ -47,25 +49,78 @@ MOTION_FRAMES = 1800  # longer previews use fewer samples per second
 ROUTES = Router()
 
 
-class Studio:
+class Studio(Sessions):
     def __init__(self, document, prefs=None, assistant=None, client_dir=None, data_dir=None, write_file=False):
-        self.lock = RLock()
+        super().__init__(Workspace(data_dir))
         self.client_dir = Path(client_dir) if client_dir else ROOT / "dist"
         self.assistant = assistant or Assistant()
         self.prefs = prefs
         self.appearance = prefs.snapshot() if prefs else {}
-        self.clip = None  # what was copied; it outlives the deck, so slides can be carried into another one
+        self.clip = None
+        explicit = bool(document.path or document.revision != 1 or document.title != "Untitled")
+        launched = self.restore(document if explicit else None, write_file)
+        if not self.sessions or (explicit and not launched):
+            self.create(document, write_file=write_file)
+        self.persist()
+
+    def create(self, document, *, name=None, write_file=False, recovered=False, remember=True):
+        deck = Deck(self, document, name, write_file)
+        if recovered:
+            deck.autosave.portable = 0
+            deck.autosave.saved = 0
+            deck.autosave.original = deck.autosave.expected = None
+        self.register(deck, remember=remember)
+        if recovered:
+            deck.autosave.changed(True)
+        return deck
+
+    def __getattr__(self, key):
+        # The original single-deck Python API remains available to embedded callers.
+        if key.startswith("_") or "sessions" not in self.__dict__:
+            raise AttributeError(key)
+        return getattr(self.resolve(), key)
+
+
+class Deck:
+    def __init__(self, desk, document, name, write_file):
+        self.desk = desk
+        self.lock = RLock()
+        self.assistant = desk.assistant
+        self.client_dir = desk.client_dir
+        self.closed = False
         self.replace(document)
-        self.autosave = AutoSave(self, data_dir, write_file)
+        if name:
+            self.filename = label(name)
+        self.autosave = AutoSave(self, desk.store, write_file)
+        self.autosave.settings = desk.settings
+
+    @property
+    def dirty(self):
+        return self.autosave.portable != self.document.revision
+
+    def summary(self):
+        return {"generation": self.generation, "revision": self.document.revision, "name": self.filename,
+                "title": self.document.title, "dirty": self.dirty, "save": self.autosave.status(),
+                "view": self.view, "presenting": self.show is not None,
+                "canReveal": bool(self.location and hasattr(os, "startfile"))}
 
     def replace(self, document):
+        old = getattr(self, "generation", None)
         self.document = document
+        self.location = document.path
+        self.pending_save = None
+        self.filename = document.path.name if document.path else document.title[:96] + ".spt"
         self.generation = token_hex(12)
+        self.view = {}
         self.proposals = {}
         self.show = None
         self.show_id = None
-        if hasattr(self, "autosave"):
+        if old:
             self.autosave.reset()
+            with self.desk.guard:
+                self.desk.sessions.pop(old, None)
+                self.desk.store.protected.discard(old)
+                self.desk.register(self)
 
     def state(self, selected=None):
         doc = self.document
@@ -85,19 +140,24 @@ class Studio:
             "clipboard": self.clipboard(),
             "music": doc.music,
             "margins": doc.margins,
+            "guides": doc.guides,
+            "tab": self.summary(),
             "sounds": doc.sounds(),
         }
 
     def clipboard(self):
-        if not self.clip:
+        clip = self.desk.clip
+        if not clip:
             return None
-        count = sum(e["kind"] != "group" for e in self.clip["elements"])
+        if clip["kind"] == "slides":
+            return {"kind": "slides", "label": f"{len(clip['items'])} slides"}
+        count = sum(e["kind"] != "group" for e in clip["elements"])
         label = (
-            self.clip["slide"]["title"]
-            if self.clip["kind"] == "slide"
+            clip["slide"]["title"]
+            if clip["kind"] == "slide"
             else f"{count} object{'' if count == 1 else 's'}"
         )
-        return {"kind": self.clip["kind"], "label": label}
+        return {"kind": clip["kind"], "label": label}
 
     def remember(self, version, kind, value):
         """Publish only against the exact deck snapshot used by an agent. Called under the studio lock."""
@@ -114,7 +174,7 @@ class Studio:
         return value
 
     def check(self, data):
-        if data.get("generation") != self.generation or str(data.get("revision")) != str(
+        if self.closed or data.get("generation") != self.generation or str(data.get("revision")) != str(
             self.document.revision
         ):
             raise Conflict("The deck changed in another window. Refresh before editing.")
@@ -145,9 +205,17 @@ def route(method, path, *, locked=True):
     def decorate(fn):
         @wraps(fn)
         def guarded(app, req):
+            sid = getattr(req, "params", {}).get("sid")
+            if isinstance(app, Studio):
+                if sid is None and len(app.sessions) > 1 and path not in {"document", "config", "uploads", "recovery"}:
+                    raise Conflict("Choose a presentation session.")
+                app = app.resolve(sid)
             with app.lock if locked else nullcontext(), _refusals():
+                if app.closed:
+                    raise Conflict("This presentation is closed.")
                 return fn(app, req)
 
+        ROUTES.route(method, "/api/docs/{sid}/" + path)(guarded)
         return ROUTES.route(method, "/api/" + path)(guarded)
 
     return decorate
@@ -156,7 +224,7 @@ def route(method, path, *, locked=True):
 @route("GET", "config")
 def config(app, req):
     return {
-        "appearance": app.appearance,
+        "appearance": app.desk.appearance,
         "pictures": (WRITER_ASSETS / "ico-save.png").is_file(),
         "effects": catalog(),
         "sounds": sounds.catalog(),
@@ -168,14 +236,14 @@ def config(app, req):
 @route("POST", "appearance")
 def set_appearance(app, req):
     changes = req.json()
-    if app.prefs:
-        app.appearance = app.prefs.update(changes)
+    if app.desk.prefs:
+        app.desk.appearance = app.desk.prefs.update(changes)
     else:
         unknown = set(changes) - set(APPEARANCE)
         if unknown:
             raise BadRequest(f"Unknown preference '{sorted(unknown)[0]}'")
-        app.appearance.update({key: APPEARANCE[key].check(value) for key, value in changes.items()})
-    return app.appearance
+        app.desk.appearance.update({key: APPEARANCE[key].check(value) for key, value in changes.items()})
+    return app.desk.appearance
 
 
 @route("GET", "document")
@@ -261,21 +329,55 @@ def preview_morph(app, req):
     return {**result, "frames": frames, "messages": sorted(messages)}
 
 
-@route("POST", "open")
+@route("POST", "open", locked=False)
 def open_file(app, req):
-    app.check(req.query)
+    with app.lock:
+        app.check(req.query)
     document = SPTDocument.from_bytes(req.bytes(DEFAULT_LIMITS.max_archive_bytes))
-    # Compile before replacing the current deck so a failed preview preserves work.
     document.compile_slide(document.query_slides(limit=1)[0]["id"], authored=True)
-    app.replace(document)
-    return app.state()
+    with app.lock:
+        app.check(req.query)
+        if "sid" not in req.params:
+            app.replace(document)
+            return app.state()
+        desk, name = app.desk, req.query.get("name")
+        with desk.guard:
+            # Matching a filename alone would hijack equal names from different folders.
+            target = next((d for d in desk.sessions.values() if name == d.filename
+                           and document.source_digest == d.autosave.expected), None)
+            if target is None:
+                target = desk.create(document, name=name)
+            else:
+                desk.active = target.generation
+                desk.persist()
+    with target.lock:
+        if target.closed:
+            raise Conflict("The selected presentation was closed.")
+        return target.state(target.view.get("slide"))
+
+
+@route("POST", "reveal")
+def reveal(app, req):
+    app.check(req.json())
+    # Only open a directory derived from the native launch argument. No request path is accepted.
+    path = app.location
+    if not hasattr(os, "startfile") or not path or path.is_symlink() or not path.is_file():
+        raise BadRequest("This presentation has no available file location.")
+    try:
+        os.startfile(str(path.parent))
+    except OSError as exc:
+        raise BadRequest("Could not open the presentation folder.") from exc
+    return {"ok": True}
 
 
 @route("POST", "new")
 def new_file(app, req):
     data = req.json()
     app.check(data)
-    app.replace(SPTDocument.new(data.get("title", "Untitled")))
+    doc = app.document.duplicate() if data.get("duplicate") else SPTDocument.new(label(data.get("title", "Untitled")))
+    if "sid" in req.params:
+        return app.desk.create(doc, recovered=bool(data.get("duplicate"))).state()
+    app.replace(doc)
     return app.state()
 
 
@@ -358,23 +460,82 @@ def checkpoint(app, req):
     with app.lock:
         app.check(data)
         name = app.document.title[:96] + ".spt"
-    raw = app.autosave.flush(data["generation"], True, data["revision"])
+    raw = app.autosave.flush(data["generation"], True, data["revision"], detached=data.get("detached") is True)
     if not raw:
         raise Conflict("The deck changed during saving.")
+    with app.lock:
+        app.check(data)
+        app.pending_save = (app.document.revision, sha256(raw).hexdigest(), data.get("detached") is True)
     return file_response(raw, name, MIME_TYPE)
+
+
+@route("POST", "saved")
+def saved(app, req):
+    """The client acknowledges a successful write, or the start of a browser download."""
+    data = req.json()
+    app.check(data)
+    pending = app.pending_save
+    if not pending or pending[0] != app.document.revision or pending[2] != (data.get("detached") is True):
+        raise Conflict("Save the current version first.")
+    if data.get("name"):
+        app.filename = label(data["name"])
+    if data.get("detached") is True:
+        app.location = app.autosave.path = None
+    app.autosave.expected = pending[1]
+    app.autosave.portable = app.document.revision
+    app.pending_save = None
+    with app.desk.guard:
+        app.desk.persist()
+    return app.summary()
+
+
+@ROUTES.route("GET", "/api/workspace")
+def workspace(app, req):
+    return app.listing()
+
+
+@ROUTES.route("POST", "/api/workspace")
+def layout(app, req):
+    with _refusals():
+        data = req.json()
+        action = data.get("action", "view")
+        if action == "close":
+            return app.close_tabs(data["tabs"], data.get("discard") is True)
+        if action == "reopen":
+            with app.guard:
+                if not app.recent:
+                    raise BadRequest("No recently closed presentation.")
+                sid, title = app.recent[0]
+                doc = app.store.recover(sid, True)
+                deck = app.create(doc, name=title)
+                app.recent.pop(0)
+            return deck.state()
+        if action == "view":
+            return app.update_layout(data)
+        raise BadRequest("Unknown workspace command.")
 
 
 @route("POST", "autosave")
 def preferences(app, req):
     saver = app.autosave
-    saver.settings = {**DEFAULTS, **saver.store.prefs.update(req.json())}
-    saver.changed(True)
+    desk = app.desk
+    with desk.guard:
+        enable = not desk.settings["restore"]
+        desk.settings.update({**DEFAULTS, **saver.store.prefs.update(req.json())})
+        for deck in desk.sessions.values():
+            if enable and desk.settings["restore"]:
+                desk.pin(deck)
+            deck.autosave.changed(True)
+        if desk.settings["restore"]:
+            desk.persist()
+        else:
+            desk.store.layout({})
     return saver.status()
 
 
 @route("GET", "recovery")
 def recovery_list(app, req):
-    return app.autosave.store.history(app.generation)
+    return [row for row in app.autosave.store.history() if row["session"] not in app.desk.sessions]
 
 
 @route("POST", "recovery")
@@ -382,7 +543,7 @@ def recovery(app, req):
     data = req.json()
     app.check(data)
     session = data["session"]
-    if session == app.generation:
+    if session in app.desk.sessions:
         raise BadRequest("The current session is still active.")
     if data["action"] == "discard":
         app.autosave.store.discard(session)
@@ -391,6 +552,8 @@ def recovery(app, req):
         raise BadRequest("Unknown recovery command.")
     doc = app.autosave.store.recover(session, data["action"] == "manual", data.get("snapshot"))
     doc.compile_slide(doc.query_slides(limit=1)[0]["id"], authored=True)
+    if "sid" in req.params:
+        return app.desk.create(doc, recovered=True).state()
     app.replace(doc)
     return app.state()
 
@@ -483,6 +646,7 @@ def edit(app, req):
     doc = app.document
     slide = data.get("slide")
     action = data.get("action", "apply")
+    prior_title = doc.title
     if action == "undo":
         doc.undo()
     elif action == "redo":
@@ -496,6 +660,8 @@ def edit(app, req):
         slide = _nearest(doc, order, slide)
     else:
         raise BadRequest("Unknown edit command.")
+    if doc.title != prior_title and not app.autosave.path:
+        app.filename = doc.title[:196] + ".spt"
     app.show = None
     return app.state(slide)
 
@@ -519,7 +685,9 @@ def copy(app, req):
         ids = doc.slide_details(slide, include_elements=False)["object_ids"]
         if not ids:
             raise BadRequest("That slide has nothing on it to copy.")
-    clip = doc.copy(slide, ids)
+    if "slides" in data and (ids is not None or data.get("cut") or not isinstance(data["slides"], list)):
+        raise BadRequest("Choose slides to copy together.")
+    clip = doc.copy(data.get("slides", slide), ids)
     if data.get("cut"):
         if ids is None:
             operations = [{"op": "remove_slide", "slide_id": slide, "unlink": True}]
@@ -534,7 +702,7 @@ def copy(app, req):
         doc.apply(operations, expected_revision=doc.revision)
         view = _nearest(doc, order, view)
         app.show = None
-    app.clip = clip
+    app.desk.clip = clip
     return app.state(view)
 
 
@@ -545,7 +713,7 @@ def paste(app, req):
     app.check(data)
     doc, slide = app.document, data.get("slide")
     # Duplicating is a copy and paste that leaves what is on the clipboard alone.
-    clip = doc.copy(slide, data["duplicate"]) if data.get("duplicate") else app.clip
+    clip = doc.copy(slide, data["duplicate"]) if data.get("duplicate") else app.desk.clip
     if not clip:
         raise BadRequest("Copy a slide or an object first.")
     order = [s["id"] for s in doc.query_slides(limit=None)]
@@ -553,7 +721,7 @@ def paste(app, req):
         raise BadRequest("That slide no longer exists.")
     result = doc.paste(clip, slide_id=slide, index=order.index(slide) + 1, expected_revision=doc.revision)
     app.show = None
-    if clip["kind"] == "slide":
+    if clip["kind"] in ("slide", "slides"):
         added = set(result.changed_ids)
         return app.state(next(s["id"] for s in doc.query_slides(limit=None) if s["id"] in added))
     state = app.state(slide)
@@ -782,10 +950,14 @@ def control(app, req):
 class StudioServer(LocalServer):
     def server_close(self):
         super().server_close()
-        saver = self.app.autosave
-        if saver.timer:
-            saver.timer.cancel()
-        saver.flush(self.app.generation)
+        with self.app.guard:
+            decks = list(self.app.sessions.values())
+            self.app.persist()
+        for deck in decks:
+            saver = deck.autosave
+            if saver.timer:
+                saver.timer.cancel()
+            saver.flush(deck.generation)
 
 
 def make_server(document, *, token, port=0, data_dir=None, client_dir=None, assistant=None, write_file=False):

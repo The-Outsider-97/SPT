@@ -18,11 +18,11 @@ const dataURL = (blob: Blob): Promise<string> => new Promise((resolve, reject) =
 });
 
 /** One slide as a PNG or JPEG. The drawing is turned into a stand-alone SVG, so its pictures travel inside it. */
-async function picture(scene: Scene, type: string, assets: Map<string, string>): Promise<Blob> {
+async function picture(generation:string,scene: Scene, type: string, assets: Map<string, string>): Promise<Blob> {
   for (const command of scene.commands) {
     const id = ["image", "sdrw"].includes(command.kind) ? (command.payload.asset_id as string) : "";
     if (id && !assets.has(id)) {
-      const response = await fetch("/api/images/" + id, { credentials: "same-origin" });
+      const response = await fetch("/api/docs/"+encodeURIComponent(generation)+"/images/" + id, { credentials: "same-origin" });
       if (!response.ok) throw Error("A picture on a slide could not be read.");
       assets.set(id, await dataURL(await response.blob()));
     }
@@ -36,11 +36,11 @@ async function picture(scene: Scene, type: string, assets: Map<string, string>):
   svg.setAttribute("height", String(py));
   const css = document.createElementNS("http://www.w3.org/2000/svg", "style");
   css.textContent = SLIDE_CSS;
-  setAssetSource((id) => assets.get(id) ?? "");
+  const prior=setAssetSource((id) => assets.get(id) ?? "");
   try {
     svg.append(css, draw(scene));
   } finally {
-    setAssetSource();
+    setAssetSource(prior);
   }
   const image = new Image();
   image.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(new XMLSerializer().serializeToString(svg));
@@ -53,31 +53,36 @@ async function picture(scene: Scene, type: string, assets: Map<string, string>):
 export function sharing(editor: Editor, review: () => void) {
   let formats: ShareFormat[] = [];
 
-  async function scenes(hidden: boolean): Promise<Scene[]> {
-    const wanted = editor.model.slides.filter((s) => hidden || !s.hidden);
+  const capture=()=>({api:editor.api,version:editor.version(),slides:editor.model.slides});
+  type Source=ReturnType<typeof capture>;
+  async function scenes(source:Source,hidden: boolean): Promise<Scene[]> {
+    const wanted = source.slides.filter((s) => hidden || !s.hidden);
     if (!wanted.length) throw Error("Every slide is hidden. Tick “Include hidden slides”.");
     const out: Scene[] = [];
-    for (const slide of wanted) out.push(await editor.api.get<Scene>("/previews/" + slide.id, editor.version()));
+    for (const slide of wanted) out.push(await source.api.get<Scene>("/previews/" + slide.id, source.version));
     return out;
   }
 
   /** The file for one format, drawn first where the format needs pictures. */
-  async function build(format: ShareFormat, options: Record<string, unknown>, progress: (text: string) => void): Promise<{ blob: Blob; filename: string }> {
+  async function build(source:Source,format: ShareFormat, options: Record<string, unknown>, progress: (text: string) => void): Promise<{ blob: Blob; filename: string }> {
     const pictures: Blob[] = [];
     if (format.pictures) {
-      const all = await scenes(Boolean(options["hidden"])), assets = new Map<string, string>();
+      const all = await scenes(source,Boolean(options["hidden"])), assets = new Map<string, string>();
       for (const [i, scene] of all.entries()) {
         progress(`Drawing slide ${i + 1} of ${all.length}…`);
-        pictures.push(await picture(scene, format.id === "pdf" ? "image/jpeg" : "image/png", assets));
+        pictures.push(await picture(source.version.generation,scene, format.id === "pdf" ? "image/jpeg" : "image/png", assets));
       }
     }
     progress("Making the copy…");
     const head = JSON.stringify({ options, sizes: pictures.map((p) => p.size) }) + "\n";
-    return editor.api.download("/share", { ...editor.version(), format: format.id }, new Blob([head, ...pictures], { type: "application/octet-stream" }));
+    return source.api.download("/share", { ...source.version, format: format.id }, new Blob([head, ...pictures], { type: "application/octet-stream" }));
   }
 
   async function open(): Promise<void> {
+    const origin=editor.model.generation;
     await editor.edit();
+    if(origin!==editor.model.generation)return;
+    const source=capture();
     const picker = (window as unknown as { showSaveFilePicker?: SavePicker }).showSaveFilePicker;
     const kind = h("select", {}, ...formats.map((f) => new Option(f.reason ? `${f.label} (unavailable)` : f.label, f.id)));
     const name = h("input", { type: "text", value: editor.model.title.replace(/[\\/:*?"<>|]+/g, " ").trim(), attrs: { maxlength: 96 } });
@@ -117,7 +122,7 @@ export function sharing(editor: Editor, review: () => void) {
             // The save window has to open straight from the click, before the copy is made.
             let handle: SaveHandle | null = null;
             if (where.value === "choose" && picker) {
-              const ending = format.id === "png" && editor.model.slides.length > 1 ? ".zip" : format.ending;
+              const ending = format.id === "png" && source.slides.length > 1 ? ".zip" : format.ending;
               try {
                 handle = await picker({ suggestedName: (name.value.trim() || "Presentation") + ending });
               } catch (e) {
@@ -126,7 +131,7 @@ export function sharing(editor: Editor, review: () => void) {
               }
             }
             const options = { name: name.value.trim(), password: password.value, notes: notes.checked, hidden: hidden.checked };
-            const { blob, filename } = await build(format, options, (text) => replace(result, h("p", { text })));
+            const { blob, filename } = await build(source,format, options, (text) => replace(result, h("p", { text })));
             if (handle) {
               const stream = await handle.createWritable();
               await stream.write(blob);
@@ -150,9 +155,11 @@ export function sharing(editor: Editor, review: () => void) {
 
   /** Print the visible slides, one to a page, drawn as vectors. The browser's print window can also save a PDF. */
   async function print(): Promise<void> {
+    const origin=editor.model.generation;
     await editor.edit();
+    if(origin!==editor.model.generation)return;
     await editor.enqueue(async () => {
-      const all = await scenes(false);
+      const all = await scenes(capture(),false);
       const { width, height } = all[0]!.canvas;
       const root = h("div", { id: "printRoot", attrs: { "aria-hidden": "true" } }, ...all.map((scene) => {
         const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");

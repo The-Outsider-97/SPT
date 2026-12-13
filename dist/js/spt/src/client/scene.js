@@ -8,7 +8,9 @@ export const SLIDE_CSS = ".slide-text,.slide-placeholder{height:100%;width:100%;
 let assetSource = (id) => "/api/images/" + id;
 /** Where pictures come from: the server while editing, embedded data in an export. */
 export function setAssetSource(source) {
+    const prior = assetSource;
     assetSource = source ?? ((id) => "/api/images/" + id);
+    return prior;
 }
 /** Where the kept part of a cropped picture sits in a frame of width × height, following the picture's fit. */
 export function shownBox(crop, fit, width, height) {
@@ -18,6 +20,16 @@ export function shownBox(crop, fit, width, height) {
     const wider = aspect > width / height, byWidth = fit === "cover" ? !wider : wider;
     const w = byWidth ? width : height * aspect, ht = byWidth ? width / aspect : height;
     return { x: (width - w) / 2, y: (height - ht) / 2, width: w, height: ht };
+}
+export function outlineOf(item) {
+    if (item.payload.geometry)
+        return item.payload.geometry;
+    if (item.kind === "sdrw")
+        return item.payload.view?.outline;
+    if (item.kind !== "shape" || item.payload.shape === "ellipse")
+        return;
+    const pts = item.payload.shape === "triangle" ? [[.5, 0], [1, 1], [0, 1]] : [[0, 0], [1, 0], [1, 1], [0, 1]];
+    return { closed: true, vertices: pts.map(([x, y], i) => ({ id: String(i), x, y })) };
 }
 export function outlinePath(g, width, height) {
     const part = (v) => v.cx === undefined ? "L" : v.dx === undefined

@@ -1,3 +1,6 @@
+/** Copy, cut, paste and duplicate. The copy is held by the local SPT process, so it can be pasted on another slide or
+ *  into another presentation opened in the same window. */
+import { h, labelled, openDialog } from "./kit.js";
 export function clipboard(editor) {
     const send = (path, body, note) => {
         void editor.edit();
@@ -11,6 +14,16 @@ export function clipboard(editor) {
     };
     const take = (slide, ids, cut) => send("/copy", () => ({ slide, element_ids: ids, cut, view: editor.model.slide.id }), (s) => `${cut ? "Cut" : "Copied"} ${s.clipboard?.kind === "slide" ? "the slide" : s.clipboard?.label ?? ""}`);
     return {
+        async copySlides(slide) {
+            const picks = editor.model.slides.map(s => ({ s, check: h("input", { type: "checkbox", checked: s.id === slide }) }));
+            const ids = await openDialog({ title: "Copy slides together", body: [
+                    h("p", { text: "Links and morphs between these slides follow the copies. References to other presentations are removed." }),
+                    ...picks.map(({ s, check }, i) => labelled((i + 1) + " · " + s.title, check))
+                ],
+                actions: [{ label: "Copy slides", kind: "primary", run: () => picks.filter(p => p.check.checked).map(p => p.s.id) }] }).result;
+            if (ids?.length)
+                await send("/copy", () => ({ slides: ids, view: editor.model.slide.id }), () => "Copied " + ids.length + " slides");
+        },
         copySlide: (slide, cut = false) => take(slide, undefined, cut),
         copyContents: (slide) => take(slide, "all", false),
         copyObjects: (cut = false) => editor.selection.size ? take(editor.model.slide.id, [...editor.selection], cut) : Promise.resolve(),

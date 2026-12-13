@@ -10,7 +10,7 @@ export function uploads(editor, settle) {
     const search = $("assetSearch"), filter = $("assetType"), sort = $("assetSort");
     let all = [], limit = 48;
     const kind = (a) => a.unit ? "drawing" : "image";
-    const image = (a) => h("img", { attrs: { loading: "lazy", src: "/api/uploads/" + a.id, alt: a.alt, draggable: "false" } });
+    const image = (a) => h("img", { attrs: { loading: "lazy", src: editor.asset("/uploads/" + a.id), alt: a.alt, draggable: "false" } });
     const button = (text, fn) => h("button", { type: "button", class: "btn small ghost", text, on: { click: fn } });
     const report = (error) => { info.textContent = message(error); editor.message(message(error), true); };
     async function manage(a, action) {
@@ -105,6 +105,8 @@ export function uploads(editor, settle) {
             e.preventDefault();
             e.dataTransfer.dropEffect = "copy";
             zone.classList.add("drop-ready");
+            if (insert)
+                editor.snapping.point(localPoint(editor.surface, e), e.altKey);
         });
         zone.addEventListener("dragleave", ev => {
             if (!zone.contains(ev.relatedTarget))
@@ -117,7 +119,8 @@ export function uploads(editor, settle) {
                 return;
             e.preventDefault();
             const id = d.getData(type);
-            void importFiles(Array.from(d.files), insert, insert ? localPoint(editor.surface, e) : undefined, id ? [id] : []);
+            void importFiles(Array.from(d.files), insert, insert ? editor.snapping.point(localPoint(editor.surface, e), e.altKey) : undefined, id ? [id] : []);
+            editor.snapping.clear();
         });
     }
     return { refresh: () => { if (!panel.hidden)

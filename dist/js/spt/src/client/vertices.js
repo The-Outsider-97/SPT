@@ -2,20 +2,11 @@
 import { s } from "./kit.js";
 import { localPoint, pixel, takeOver } from "./mode.js";
 import { outlinePath, place } from "./scene.js";
-import { REACH } from "./snap.js";
-export function outlineOf(item) {
-    if (item.payload.geometry)
-        return item.payload.geometry;
-    if (item.kind === "sdrw")
-        return item.payload.view?.outline;
-    if (item.kind !== "shape" || item.payload.shape === "ellipse")
-        return;
-    const pts = item.payload.shape === "triangle" ? [[.5, 0], [1, 1], [0, 1]] : [[0, 0], [1, 0], [1, 1], [0, 1]];
-    return { closed: true, vertices: pts.map(([x, y], i) => ({ id: String(i), x, y })) };
-}
+export { outlineOf } from "./scene.js";
+import { outlineOf } from "./scene.js";
 const $ = (id) => document.getElementById(id);
 const round = (n) => Number(n.toFixed(5));
-export function vertices(editor, current, lines, record, write) {
+export function vertices(editor, current, record, write) {
     const { surface } = editor;
     let id = "", g, layer, selected = new Set([0]);
     let drag;
@@ -143,17 +134,8 @@ export function vertices(editor, current, lines, record, write) {
         move(e) {
             if (!drag)
                 return;
-            const b = current().bounds, p = localPoint(surface, e), reach = pixel(surface) * REACH;
-            if (!e.altKey) {
-                if ($("snap").checked) {
-                    const grid = Number($("gridStep").value) || 8;
-                    p.x = Math.round(p.x / grid) * grid;
-                    p.y = Math.round(p.y / grid) * grid;
-                }
-                for (const line of lines())
-                    if (Math.abs(p[line.axis] - line.at) < reach)
-                        p[line.axis] = line.at;
-            }
+            const b = current().bounds;
+            const p = editor.snapping.point(localPoint(surface, e), e.altKey, [id]);
             const at = new DOMPoint(p.x, p.y).matrixTransform(surface.getScreenCTM()).matrixTransform(layer.getScreenCTM().inverse());
             const dx = (at.x - drag.start.x) / b.width, dy = (at.y - drag.start.y) / b.height;
             const [x, y] = drag.pair;
