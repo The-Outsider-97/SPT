@@ -214,8 +214,51 @@ def motion(app, req):
     objects = len(app.document.slide_details(slide_id, include_elements=False)["object_ids"])
     count = max(1,min(ceil(length*60),MOTION_FRAMES-1,60000//max(objects,1)))
     step = length/count if length else 1/60
-    return {"step":step,"duration":length,"starts":starts,
-            "frames":[frame(i*step if i<count else length) for i in range(count+1)]}
+    frames, budget = [], [120000, 32 << 20]
+    for i in range(count+1):
+        part = frame(i*step if i<count else length)
+        share._charge(budget, part)
+        frames.append(part)
+    return {"step":step,"duration":length,"starts":starts,"frames":frames}
+
+
+@route("POST", "previews/morph")
+def preview_morph(app, req):
+    """Version-bound trial. No temporary edit or undo entry is made in the open document."""
+    from src.utils.presentation_formats.spt_morph import evaluate_pair, handles, signature
+    from src.utils.presentation_formats.spt_morph_spec import validate_options
+    from src.utils.presentation_formats.spt_animations import _ease
+    from src.utils.presentation_formats.utils.spt_helpers import finite
+    data = req.json()
+    app.check(data)
+    doc = app.document
+    source, dest = data["source"], data["destination"]
+    options = data.get("options", {})
+    duration = finite(data.get("duration", 1), minimum=.01, maximum=600)
+    if data.get("route"):
+        validate_options(options, route=True)
+        return share.route_samples(doc, source, dest, options, duration)
+    validate_options(options, pair=True)
+    a, b = [next((c for c in doc.compile_slide(sid, authored=True)["commands"] if c["id"] == eid), None)
+            for sid, eid in ((source, data["from"]), (dest, data["to"]))]
+    if not a or not b or a["id"] == b["id"]:
+        raise BadRequest("Choose two different visible objects.")
+    n = options.get("fidelity", 48)
+    result = {"handles": [handles(a, n), handles(b, n)], "signature": [signature(a), signature(b)]}
+    if data.get("handlesOnly"):
+        return result
+    ease = data.get("easing", "linear")
+    if ease not in ("linear", "ease-in-out", "ease-in", "ease-out", "ease"):
+        raise BadRequest("Select a supported preview easing.")
+    count = min(180, max(12, round(duration*60)))
+    frames, budget, messages = [], [20000, 16 << 20], set()
+    for i in range(count+1):
+        commands = evaluate_pair(a, b, _ease(i/count, ease), options)
+        parts = share.frame_parts({"commands": commands})
+        share._charge(budget, parts)
+        messages.update(c["morph"]["reason"] for c in commands if c.get("morph", {}).get("reason"))
+        frames.append({"commands": parts})
+    return {**result, "frames": frames, "messages": sorted(messages)}
 
 
 @route("POST", "open")

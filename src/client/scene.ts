@@ -8,6 +8,8 @@ export interface Command {
   /** The visible share counted from the left and the top (negative: from the right or bottom), while an effect wipes. */
   reveal?: [number, number];
   geometry?: Geometry;
+  morph?: { mode: "geometry"|"hybrid"|"crossfade"; d?: string; reason?: string;
+    labels?: { paragraphs: unknown[]; style: Style; opacity: number }[] };
   transform: { rotation: number; skew_x: number; skew_y: number; scale_x: number; scale_y: number };
   accessibility: { alt_text?: string | null }; action?: { slide_id?: string } | null;
 }
@@ -128,12 +130,19 @@ function textContent(c: Command): SVGElement {
 function content(c: Command): SVGElement {
   const { width, height } = c.bounds;
   const { payload, style } = c;
+  if (c.morph?.d) {
+    const path = s("path", {attrs:{d:c.morph.d, "fill-rule":"evenodd", "data-morph":c.morph.mode,
+      fill:color(style.fill,"none"), stroke:color(style.stroke,"none"), "stroke-width":style.stroke_width ?? 1}});
+    return s("g", {}, path, ...(c.morph.labels || []).map(label =>
+      s("g", {attrs:{opacity:label.opacity}}, textLayer({...c, kind:"shape", payload:label}, label.style))));
+  }
   const shape = c.geometry || payload.geometry;
   if (c.kind === "text") return textContent(c);
   if (c.kind === "shape" || (c.kind === "sdrw" && shape)) {
     const paints = { fill: color(style.fill, c.kind === "sdrw" || shape?.closed === false ? "none" : "#427865"),
       stroke: color(style.stroke, shape?.closed === false || c.kind === "sdrw" ? "#26394a" : "none"), "stroke-width": style.stroke_width ?? 1 };
-    const outline = shape ? s("path", { attrs: { d: outlinePath(shape, width, height), ...paints } })
+    const outline = shape ? s("path", { attrs: { d: [shape, ...(c.kind === "shape" ? payload.contours || [] : [])]
+        .map(g => outlinePath(g, width, height)).join(" "), "fill-rule":"evenodd", ...paints } })
       : payload.shape === "ellipse" ? s("ellipse", { attrs: { cx: width / 2, cy: height / 2, rx: width / 2, ry: height / 2, ...paints } })
       : payload.shape === "triangle" ? s("polygon", { attrs: { points: [width/2,0,width,height,0,height].join(" "), ...paints } })
       : s("rect", { attrs: { width, height, ...paints, rx: style.corner_radius || 0 } });
@@ -210,6 +219,14 @@ export function draw(scene: Scene, { selection, activate, gridStep }: DrawOption
     const node = s("g", { attrs: { transform: place(c, c.bounds), "data-object": c.id } },
       s("rect", { attrs: { width, height, fill: "transparent" } }),
       body(c));
+    if (c.morph?.d) {
+      node.setAttribute("role","img");
+      node.setAttribute("aria-label",c.accessibility.alt_text || (c.kind==="text" && textOf(c.payload)) || c.name || "Morphing object");
+    }
+    if (c.morph?.reason) {
+      node.setAttribute("data-morph-fallback", c.morph.mode);
+      node.append(s("title", {text:c.morph.reason}));
+    }
     if (selection) {
       node.classList.add("object-hit");
       if (selection.has(c.id)) node.append(s("rect", { attrs: { width, height, class: "selection" } }));
@@ -229,6 +246,17 @@ export function draw(scene: Scene, { selection, activate, gridStep }: DrawOption
     layer.append(node);
   }
   return layer;
+}
+
+export interface FrameParts { commands: Partial<Command>[]; background?: Scene["background"] }
+/** Restore immutable content from its own slide for live previews and offline route samples. */
+export function frameReader(source:Scene, destination:Scene) {
+  const known = new Map([...source.commands,...destination.commands].map(c=>[c.id,c]));
+  return (frame:FrameParts):Scene => ({...destination, background:frame.background || destination.background,
+    commands:frame.commands.flatMap(part=>{
+      const c=known.get(part.id!);
+      return c ? [{...c,...part}] : [];
+    })});
 }
 
 export function display(surface: SVGSVGElement, scene: Scene, options: DrawOptions = {}): void {

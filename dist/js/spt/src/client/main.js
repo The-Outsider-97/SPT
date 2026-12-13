@@ -215,7 +215,7 @@ function draftOperations() {
         if (kind !== "cut" && !numeric("transitionTime"))
             input("transitionTime").value = "0.4";
         const sound = s.transition.sound;
-        ops.push({ op: "set_transition", slide_id: s.id, transition: { kind, duration: kind === "cut" ? 0 : numeric("transitionTime"), direction: select("direction").value, ...(sound ? { sound } : {}) } });
+        ops.push({ op: "set_transition", slide_id: s.id, transition: { kind, duration: kind === "cut" ? 0 : numeric("transitionTime"), direction: select("direction").value, ...(kind === "morph" ? { morph: s.transition.morph || {} } : {}), ...(sound ? { sound } : {}) } });
     }
     if (o && selection.size === 1) {
         const updates = {};

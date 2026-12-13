@@ -1,7 +1,7 @@
 /** The show inside an exported web page. It draws with the editor's own scene and transition code; the movement was
  *  sampled when the page was made, so nothing here needs the deck format or a server. */
 import { s } from "./kit.js";
-import { draw, setAssetSource, SLIDE_CSS } from "./scene.js";
+import { frameReader, draw, setAssetSource, SLIDE_CSS } from "./scene.js";
 import { transitionFrame } from "./transitions.js";
 const $ = (id) => document.getElementById(id);
 const deck = JSON.parse($("show").textContent);
@@ -16,6 +16,7 @@ let ended = false;
 let muted = false;
 let started = false;
 let animation = 0;
+let routeStart = 0;
 let timers = [];
 let playing = [];
 let music = null;
@@ -59,7 +60,7 @@ function paint(scene, outgoing, progress = 1) {
     screen.replaceChildren(contents);
 }
 /** Run the current segment from its start; `outgoing` is the slide being left, while its transition lasts. */
-function run(outgoing) {
+function run(outgoing, route) {
     hush();
     ended = false;
     const of = deck.slides[page], segment = of.segments[part], entry = of.transition;
@@ -70,30 +71,44 @@ function run(outgoing) {
     const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
     const step = segment.step || deck.step;
     const moving = !reduce && outgoing && entry.kind !== "cut" ? entry.duration : 0;
+    const read = outgoing && route ? frameReader(outgoing, of.scene) : undefined;
     const length = Math.max(moving, reduce ? 0 : (segment.frames.length - 1) * step);
     const began = performance.now();
-    let last = -1;
+    routeStart = route && moving ? began : 0;
+    let last = -1, painted = 0;
     const tick = (now) => {
         const seconds = (now - began) / 1000, index = reduce ? segment.frames.length - 1 : Math.floor(seconds / step);
         if (index !== last || seconds < moving) {
-            paint(sceneAt(of, part, index), seconds < moving ? outgoing : undefined, moving ? seconds / moving : 1);
-            last = index;
+            if (seconds < moving && read && route) {
+                const sample = Math.max(0, Math.round(seconds / moving * (route.length - 1)));
+                if (sample !== painted)
+                    paint(read(route[sample]));
+                painted = sample;
+            }
+            else {
+                paint(sceneAt(of, part, index), seconds < moving ? outgoing : undefined, moving ? seconds / moving : 1);
+                last = index;
+            }
         }
         if (seconds <= length)
             animation = requestAnimationFrame(tick);
         else
             paint(settled(of, part));
     };
-    paint(sceneAt(of, part, reduce ? segment.frames.length - 1 : 0), outgoing, moving ? 0 : 1);
+    if (moving && read && route)
+        paint(read(route[0]));
+    else
+        paint(sceneAt(of, part, reduce ? segment.frames.length - 1 : 0), outgoing, moving ? 0 : 1);
     animation = requestAnimationFrame(tick);
     $("where").textContent = `${page + 1} / ${deck.slides.length}`;
 }
 function visit(target) {
     const outgoing = settled(deck.slides[page], part);
+    const route = deck.slides[page].segments[part].routes?.[deck.slides[target].id];
     history.push([page, part]);
     page = target;
     part = 0;
-    run(outgoing);
+    run(outgoing, route);
 }
 function next() {
     if (!started)
@@ -116,18 +131,44 @@ function next() {
 function back() {
     if (!started)
         return;
+    const departing = deck.slides[page];
+    let reverse = false;
     if (ended)
         ended = false;
     else if (part > 0)
         part--;
-    else if (history.length)
+    else if (history.length) {
         [page, part] = history.pop();
+        reverse = true;
+    }
     else
         return;
     hush();
     if (!muted)
         void music?.play().catch(() => { });
-    paint(settled(deck.slides[page], part));
+    const previous = deck.slides[page];
+    const frames = previous.segments[part].routes?.[departing.id];
+    if (reverse && frames && departing.transition.duration && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        const read = frameReader(previous.scene, departing.scene), now = performance.now();
+        const start = routeStart ? now - Math.max(0, departing.transition.duration * 1000 - (now - routeStart)) : now;
+        let last = -1;
+        routeStart = 0;
+        const tick = (now) => {
+            const p = Math.max(0, (now - start) / (1000 * departing.transition.duration));
+            if (p >= 1) {
+                paint(settled(previous, part));
+                return;
+            }
+            const sample = Math.round((1 - p) * (frames.length - 1));
+            if (sample !== last)
+                paint(read(frames[sample]));
+            last = sample;
+            animation = requestAnimationFrame(tick);
+        };
+        tick(now);
+    }
+    else
+        paint(settled(previous, part));
     $("where").textContent = `${page + 1} / ${deck.slides.length}`;
 }
 function follow(id) {

@@ -191,3 +191,27 @@ body { overflow: hidden; }
 }
 .assist-planned details { white-space: pre-line; }
 .assist-planned summary { cursor: pointer; font-weight: 600; }
+
+/* One correspondence workspace for object tracks and transition routes. */
+dialog.morph-editor {width:min(69rem,95vw);max-width:95vw;max-height:92vh;padding:0;border:1px solid var(--e-line);border-radius:14px;background:var(--e-rail);color:var(--e-ink);font-size:.84rem;overflow:auto}
+.morph-editor::backdrop {background:#08191d88}
+.morph-editor header,.morph-actions {display:flex;align-items:center;gap:.45rem;flex-wrap:wrap}
+.morph-editor header {padding:.8rem 1rem;background:var(--e-rail);border-bottom:1px solid var(--e-line);position:sticky;top:0;z-index:1}
+.morph-editor h2 {margin:0 auto 0 0;font-size:1.12rem}
+.morph-body {display:grid;grid-template-columns:1.35fr 1fr;gap:1.15rem;padding:1rem}
+.morph-panes,.morph-fields {display:grid;grid-template-columns:1fr 1fr;gap:.55rem}
+.morph-editor :is(label,.morph-body>div,.morph-panes>div) {min-width:0}
+.morph-editor label {display:grid;gap:.2rem;margin-bottom:.3rem}
+.morph-editor input:not([type=checkbox]),.morph-editor select {width:100%;min-width:0;box-sizing:border-box;font:inherit}
+.morph-editor label.morph-check {display:flex;align-items:center;gap:.4rem;margin-top:.5rem}
+.morph-editor svg {display:block;width:100%;max-height:28vh;border:1px solid var(--e-line);background:var(--e-hover);border-radius:6px;aspect-ratio:16/9}
+.morph-panes svg {max-height:15vh;cursor:pointer}
+.morph-guides svg {touch-action:none;aspect-ratio:1;max-height:20vh}
+.morph-actions,#morphMatches {margin:.45rem 0}
+.morph-actions label {max-width:6rem}
+#morphMatches {display:flex;flex-flow:row wrap;gap:.25rem;overflow:auto;max-height:7rem}
+#morphMatches button {max-width:100%;overflow:hidden;text-overflow:ellipsis}
+#morphStatus {line-height:1.4;flex:1 1 11rem;color:var(--accent-ink)}
+#morphScrub {accent-color:var(--accent);margin:.6rem 0}
+.morph-editor [hidden] {display:none!important}
+@media (max-width:800px){.morph-body{grid-template-columns:minmax(0,1fr)}}

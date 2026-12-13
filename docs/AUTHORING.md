@@ -2,19 +2,60 @@
 
 ## Run the paired application
 
-SPT shares the local server, rendering primitives and native storage implementation with SLAI. The required changes are in [SLAI #127](https://github.com/The-Outsider-97/SLAI/pull/127). This feature branch was tested with the companion at `30066b0aeba0e07c914e640b271a2b1989e0ba6b`.
+SPT shares the local server, rendering primitives and native storage implementation with SLAI. The required changes are in [SLAI #128](https://github.com/The-Outsider-97/SLAI/pull/128). This feature branch was tested with the companion at `17872162a2a8999455e47c1998c446e524432e38`.
 
 To try the two branches without affecting an existing checkout, start in an empty directory. The SLAI branch includes its earlier editor. The following PowerShell commands retain that folder in the new checkout and put the separate SPT repository in its expected place.
 
 ```powershell
-git clone --branch codex/spt-format-authoring --single-branch https://github.com/The-Outsider-97/SLAI.git SLAI-preview
+git clone --branch codex/spt-native-morph --single-branch https://github.com/The-Outsider-97/SLAI.git SLAI-preview
 Set-Location SLAI-preview
 Rename-Item -LiteralPath applications/spt -NewName spt_previous
 git clone --branch codex/spt-assistant-review --single-branch https://github.com/The-Outsider-97/SPT.git applications/spt
-python -m applications.spt applications/spt/examples/authoring-motion.spt
+python -m pip install fonttools matplotlib uharfbuzz
+python -m applications.spt applications/spt/examples/morph-studio.spt
 ```
 
 Use a working SLAI Python environment. Include `jsonschema` and `Pillow`. The built browser client is included. Node and TypeScript are needed only for development. Optional assistant features require their own dependencies. File-based recovery and drawing imports run locally.
+
+## Morphing objects and text
+
+Open [Form in motion](../examples/morph-studio.spt) and start the show. Advance twice on slide 1 for a block, circle and star. Slide 2 uses two clicks to turn a live O into a circle and then a live A. Advance to carry the A into a triangle on slide 3. The next transition moves three objects together by lineage. Use Back to rewind the transition.
+
+### On one slide
+
+1. Select the starting object. Open **Home → Morph to object** and pick the destination in the second thumbnail or its list. Alternatively, Shift-select the second object first and choose **Create Morph** in the timeline or Animation sequence. The blue boxes show the two endpoints. **Reverse morph** exchanges them.
+2. Choose duration, easing, delay, repeat count and a trigger. The default **after previous** works for chains. Use **with previous** for simultaneous independent pairs. **On click** waits for the next presentation cue. **On entry** refers to slide time zero.
+3. Pick **linear** for direct interpolation, **smooth** for cubic easing of the outline, or **preserve** to interpolate edge lengths and angles. Set the direction of rotation, relative pivot and RGB or Oklab colors. A quadratic path takes a bend offset and a cubic path takes start and end offsets in slide units. The existing motion-path editor can also animate either endpoint.
+4. Choose **Preview pair** and drag the slider to inspect a pose. The preview status identifies fallback or hybrid frames. Enable **Show target before** or **Keep source after** only when both objects should be visible at those endpoints.
+5. Choose **Add to timeline**. Both objects remain editable on the canvas. The destination becomes selected for the next link. Continue from B to C using **after previous**. Open **Edit morph** in Animation sequence or click a morph diamond on the timeline to revise it. Remove the track to keep just the authored objects.
+
+A pair preview isolates the transformation. **Preview effects** and the timeline play the full sequence with delays, triggers and other properties. Changing an object's style, position or geometry updates subsequent evaluations. Partial clipboard copies omit links with a missing endpoint. Deleting a target removes the affected track and cross-slide links. Undo restores them.
+
+### Guides and type
+
+- **Auto** determines contour and vertex correspondence. Use 24, 48 or 96 for increasingly fine curve sampling.
+- **Guided** shows each contour in local coordinates. Click a source and target point or type their zero-based contour numbers and normalized arc fractions, then choose **Anchor**. Keep the point order consistent around the contour. Pair holes with holes. For a route, choose **Link pair** to bind these controls to the two objects.
+- **Manual** also lets you drag a source point or enter a local progress between 0 and 1 and relative X and Y offsets. **Add pose** inserts a sparse deformation key. For example, a Y offset of −0.1 lifts the selected point by a tenth of the moving box height. Choose an existing row to remove it. **Reset guides** clears the mapping after an incompatible edit.
+- **Whole** treats the text as one composition. **Word** and **character** prioritize corresponding groups and stagger their local progress. **Custom** uses contour anchors. One text box with a single character is a convenient way to target a specific glyph. Ligatures can make multiple code points one glyph.
+
+SPT reads locally installed OpenType outlines with fontTools and uses Matplotlib for font discovery. Install the companion dependencies, including uharfbuzz for shaping. The fallback handles simple runs, kerning, common ligatures and NFC normalization. Complex shaping without HarfBuzz, mixed bidirectional layout, unsupported fonts, empty outlines and unsafe mappings may use a labelled fade. Justified lines and some font embedding restrictions prevent outline extraction. No font files are embedded by the morph editor. Use fonts whose licenses allow your intended export. Embedded shape labels blend over their moving outline. Endpoint text remains editable and accessible.
+
+### Between slides
+
+Duplicate a slide, edit its objects, then choose **Transition → Effect → Morph** on the duplicate. Use **Preview** for the previous visible slide. **Morph pairs** lets you select a different source, including hidden slides. In a presentation, the actual route and current source state determine which links apply. A route preview uses the source after its builds finish and the incoming slide at the elapsed transition time.
+
+For independent objects, select an object and choose **Transition → Link morph target**. Pick a destination slide and object. **Link pair** adds the association. Repeat for more pairs. Click a row to inspect or confirm it, choose different endpoints to replace a link, or use **Remove link**. **Exclude pair** keeps those objects out of automatic matching. **Include pair** makes them eligible again. Uncertain suggestions remain inactive until explicitly linked. A linked object hidden at the current cue stays in the list. Reversing a slide pair edits the opposite destination's transition. It leaves the original destination's transition intact.
+
+**Preview pair** isolates the two selected objects. **Preview transition** shows all active matches, interpolated background and unmatched objects. Set unpaired entry and exit independently to fade, cut, hold, slide or zoom. Hold keeps the outgoing object until the end or delays the incoming object's appearance. **Save transition** commits one undoable edit. **Apply to all slides** carries shared settings, omitting object-specific links and guides on other slides.
+
+### Distribution and accessibility
+
+- Save as **SPT** to edit the original objects, timing and guides later. Older readers can reject the new required feature.
+- **Web page** packages sampled paths and styles for offline playback. It omits speaker notes. The player samples morph motion at up to 60 Hz with per-route and total size budgets. Long transitions use fewer samples. Branches use the settled source segment. Skipping ahead in an unfinished segment can jump to that settled state.
+- **PDF, PNG and static SVG** show authored objects, including both endpoints. **PowerPoint** keeps editable objects where supported, substitutes Fade for Morph transitions and omits object animation. Compound outlines retain the main outline in PPTX. Keep the original SPT file.
+- Use **Reduce motion** for the live presentation. The offline player honors the system preference. Build order and navigation stay available. To minimize the first text-animation delay, preview the deck on the presentation machine before presenting.
+
+See [tests, performance and known limits](VERIFICATION.md) and the [native contract](https://github.com/The-Outsider-97/SLAI/blob/17872162a2a8999455e47c1998c446e524432e38/src/utils/presentation_formats/README.md#object-morphs-and-slide-routes).
 
 ## Edit text on a slide
 

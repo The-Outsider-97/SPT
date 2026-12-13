@@ -71,6 +71,7 @@
           <div class="ribbon-controls">
             <button class="rbtn" type="button" id="cropImage" data-glyph="cut">Crop</button>
             <button class="rbtn" type="button" id="openTimeline" data-glyph="play">Motion</button>
+            <button class="rbtn" type="button" id="createMorph">Morph to object</button>
             <button class="rbtn" type="button" id="motionPath" data-glyph="chevron-right">Motion path</button>
           </div>
           <span class="ribbon-label">Object</span>
@@ -101,6 +102,8 @@
         </div>
         <div class="ribbon-group">
           <div class="ribbon-controls">
+            <button class="rbtn" type="button" id="morphPairs">Morph pairs</button>
+            <button class="rbtn" type="button" id="linkMorph">Link morph target</button>
             <button class="rbtn" type="button" id="previewTransition" data-glyph="play">Preview</button>
             <button class="rbtn" type="button" id="transitionAll">Apply to all slides</button>
           </div>
@@ -255,7 +258,7 @@
             <label>Value <input id="timeKey" type="text"></label><input id="timeColor" type="color" aria-label="Key color" hidden>
             <button id="timeAdd">Set key</button><button id="timeDuplicate">Duplicate</button><button id="timeDelete">Delete key</button>
             <label>Move to (s)<input type="number" id="timeNew" min="0" step="0.01"></label><button id="timeMove">Move key</button>
-            <button id="timeSingle">Play track</button><button id="vertices">Vertices</button>
+            <button id="timeSingle">Play track</button><button type="button" id="timeMorph">Create Morph</button><button id="vertices">Vertices</button>
           </div>
           <details id="timeSettings"><summary>Timing, easing and anchors</summary>
             <div class="row">
@@ -424,6 +427,7 @@
             <div class="rbody">
               <button class="btn small" id="timelineField" type="button">Keyframe timeline</button>
               <ol id="tracks"></ol>
+              <button class="btn small" type="button" id="panelMorph">Create Morph</button>
               <button class="btn small" type="button" id="previewEffects">Preview effects</button>
               <form id="animationForm" class="rbody">
                 <label class="field">Effect<select id="effect"></select></label>

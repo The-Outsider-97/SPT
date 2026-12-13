@@ -1,7 +1,7 @@
 /** How the next slide comes on. The show and the editor's preview draw with the same code. */
 import { s } from "./kit.js";
 export const TRANSITIONS = [
-    ["cut", "None", false], ["fade", "Fade", false], ["fade-black", "Fade through black", false], ["push", "Push", true],
+    ["cut", "None", false], ["morph", "Morph", false], ["fade", "Fade", false], ["fade-black", "Fade through black", false], ["push", "Push", true],
     ["cover", "Cover", true], ["reveal", "Uncover", true], ["wipe", "Wipe", true], ["split", "Split", true],
     ["blinds", "Blinds", true], ["flip", "Flip", true], ["circle", "Circle", false], ["diamond", "Diamond", false],
     ["clock", "Clock", false], ["dissolve", "Dissolve", false], ["zoom", "Zoom", false], ["spin", "Spin", false],
