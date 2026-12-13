@@ -2,6 +2,44 @@
 
 12 December 2026 · [Authoring guide](AUTHORING.md) · [Example presentation](../examples/authoring-motion.spt) · [Companion SLAI pull request](https://github.com/The-Outsider-97/SLAI/pull/127)
 
+## Assistant follow-up · 13 December 2026
+
+The follow-up builds on [SPT main at 0b02b0f](https://github.com/The-Outsider-97/SPT/commit/0b02b0f03e226b93247c524daeb015390ea4003460f840ba437937a2c87c815f) after the [original authoring PR](https://github.com/The-Outsider-97/SPT/pull/1) merged. Its tree matched the previously tested SPT head `14afc57`. The maintained SLAI baseline remains `a6b31a6` with [the required companion at 30066b0](https://github.com/The-Outsider-97/SLAI/commit/30066b0aeba0e07c914e640b271a2b1989e0ba6b).
+
+### Findings and changes
+
+- **Privacy coverage.** A synthetic email in the final block of a 503-block request was missed by the original integration. It reported all 503 scanned. With the same SLAI Privacy Agent, the revised code found that email in the last batch. It totals the agent's scanned-node counts, flags limits, validates returned locations and removes previews. An agent can still miss sensitive information.
+- **Accepted edits.** Bounded proposals belong to one open deck and revision. The editor checks the version after agent calls and when applying. Multi-field fixes coalesce into one native operation per changed object or slide. Locked objects, overlaps, invented replacements, duplicate picks and stale proposals are refused. Tests cover reopening identical bytes, editing during a slow request, late responses, Unicode selection offsets, metadata and undo.
+- **Document import.** Reader previews show partial extraction, selected slide counts and full speaker notes. The native text renderer auto-fits imported headings and bodies. An empty slide containing notes survives import. The actual live import test used Markdown.
+- **Language and provenance.** English can run directly through SLAI when Writer is absent. With Writer present, the same integration also uses Writer's checking layer and default dictionary directory. Dutch rules corrected extra spacing. The companion Dutch word list contained only a line break. A temporary dictionary fixture verified discovery and a sample replacement. This does not measure Dutch spelling accuracy. The audit view shows revisions and providers, withholds records on failed verification and distinguishes a failed provenance mirror from a failed ledger write.
+
+### Reproduce the follow-up
+
+Use the paired checkout in [the guide](AUTHORING.md). The optional live browser test invokes real agents with synthetic content. Use a test checkout because the Provenance Agent can write an audit mirror to the SLAI store.
+
+```powershell
+Push-Location applications/spt
+npm.cmd run typecheck
+npm.cmd run build
+Pop-Location
+tsc.cmd -p applications/tools/tsconfig.json
+python -m applications.spt --check
+python -X utf8 -m pytest -p no:cacheprovider -q tests/presentation_formats applications/tools/tests applications/spt/tests -rs
+python -X utf8 -m applications.spt.tests.browser
+python -X utf8 -m applications.spt.tests.browser --agents
+python -X utf8 -m pytest -p no:cacheprovider -q
+```
+
+| Scope | Results |
+| --- | --- |
+| Paired repositories | 209 passed and 14 skipped. Eleven desktop tests require POSIX and three browser tests require Python Playwright. |
+| Expanded local suite with the optional Writer implementation and additional presentation regressions | 310 passed and 17 skipped. Eleven require POSIX, four Python Playwright and two python-pptx. One intermediate run had 309 passes and a Windows socket abort in the shared oversize upload test. The test passed in isolation and the full targeted rerun passed unchanged. |
+| TypeScript and launch | SPT and shared TypeScript checks passed. The generated client matched the source manifest. All six registered components loaded in the Writer-equipped checkout. A redirected Windows console needed escaping for Unicode log markers. npm warned about an existing proxy configuration. |
+| Chrome via Node Playwright | Passed slide checks, navigation, delayed responses, authoring, motion, file drops, recovery, presenter and audience views, and offline HTML. The live agent workflow passed both with and without Writer. It reviewed a selection and the whole deck, opened the flagged speaker notes, applied a correction, verified the ledger and imported only a selected slide. Agent loading emitted a dependency warning about deprecated pynvml. |
+| Full SLAI collection | Two errors remain in `tests/test_splanner.py` and `tests/test_vqc_trainer.py` because `applications.splanner.app` and `train_vqc` are unavailable. Pytest also warned that the existing TestGenerator class has an initializer. The full suite did not run. |
+
+The focused runs overlap. Both emitted the expected duplicate archive member warning from the package rejection test. The 21 new review test cases are included in those totals. Results are local.
+
 ## Baseline and integration
 
 SPT `main` at [c1db651](https://github.com/The-Outsider-97/SPT/commit/c1db651b06e5f2c8f69c37deabaeb8226b6b568b486d0ac5bcfb4c28a8dc1a23) already had object editing, picture cropping, grouped operations, effects, motion paths, shared presenter and audience state, and an HTML player. The server held a deck in memory until a manual download. Text editing was limited to standalone text. The existing editor imported newer presentation and shared-client modules absent from SLAI's maintained branch.
@@ -90,13 +128,14 @@ The browser sample counts changed transforms at animation callbacks. It does not
 
 ## Changed files
 
-Paths below are relative to each repository. The generated `dist` files are included so the application can run without a TypeScript toolchain. No files were removed.
+This list covers the initial authoring changes and the Assistant follow-up. Paths are relative to each repository. The generated `dist` files are included so the application can run without a TypeScript toolchain. No files were removed.
 
 ### SPT
 
 **Added**
 
 - `dist/js/spt/src/client/recovery.js`
+- `dist/js/spt/src/client/review.js`
 - `dist/js/spt/src/client/timeline.js`
 - `dist/js/spt/src/client/uploads.js`
 - `dist/js/spt/src/client/vertices.js`
@@ -105,13 +144,16 @@ Paths below are relative to each repository. The generated `dist` files are incl
 - `examples/authoring-motion.spt`
 - `examples/courtyard.svg`
 - `examples/pavilion.sdrw`
+- `review.py`
 - `src/client/recovery.ts`
+- `src/client/review.ts`
 - `src/client/timeline.ts`
 - `src/client/uploads.ts`
 - `src/client/vertices.ts`
 - `tests/benchmark.py`
 - `tests/browser.cjs`
 - `tests/browser.py`
+- `tests/test_review.py`
 - `tests/test_workspace.py`
 - `workspace.py`
 
@@ -122,6 +164,7 @@ Paths below are relative to each repository. The generated `dist` files are incl
 - `assistant.py`
 - `dist/build.json`
 - `dist/index.html`
+- `dist/js/spt/src/client/assistant.js`
 - `dist/js/spt/src/client/main.js`
 - `dist/js/spt/src/client/motion.js`
 - `dist/js/spt/src/client/path.js`
@@ -131,8 +174,10 @@ Paths below are relative to each repository. The generated `dist` files are incl
 - `dist/js/spt/src/client/show.js`
 - `dist/js/spt/src/client/stage.js`
 - `dist/styles.css`
+- `outline.py`
 - `server.py`
 - `share.py`
+- `src/client/assistant.ts`
 - `src/client/index.html`
 - `src/client/main.ts`
 - `src/client/motion.ts`

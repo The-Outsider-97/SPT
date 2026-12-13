@@ -10,7 +10,7 @@ To try the two branches without affecting an existing checkout, start in an empt
 git clone --branch codex/spt-format-authoring --single-branch https://github.com/The-Outsider-97/SLAI.git SLAI-preview
 Set-Location SLAI-preview
 Rename-Item -LiteralPath applications/spt -NewName spt_previous
-git clone --branch codex/spt-authoring-motion --single-branch https://github.com/The-Outsider-97/SPT.git applications/spt
+git clone --branch codex/spt-assistant-review --single-branch https://github.com/The-Outsider-97/SPT.git applications/spt
 python -m applications.spt applications/spt/examples/authoring-motion.spt
 ```
 
@@ -34,6 +34,22 @@ Select **Uploads** in the status bar to switch the left panel between slide thum
 Identical bytes occupy one local record. Each slide instance has a separate transform and the deck embeds its own source. Removing the library item leaves existing decks intact. Opening another person's deck does not import their assets into your local collection. Use the supplied [site plan](../examples/courtyard.svg) and [pavilion drawing](../examples/pavilion.sdrw) to try cross-deck reuse.
 
 SDRW remains a native embedded drawing. SPT renders it through SLAI's vector exporter. A single supported line or polyline can expose an editable outline. Complex elevations retain their source geometry, units and layers and display as a composite. Use a drawing editor for changes to individual layers or constraints.
+
+## Review a presentation
+
+1. Open **Assistant** and choose the scope. **Selected objects** checks just the selected objects on the current slide. Use **Current slide** to include its title and speaker notes. Use **Whole deck** to include the presentation title, hidden slides and the rest of the presentation.
+2. Select **Run all checks**, or choose an individual check. The sections fill independently. Select a location to open the corresponding slide, notes or object. A proofreading link highlights the reported word when the editor has a matching text field. For a locked object, the link focuses the lock control.
+3. Review each replacement. Select the checkbox for a single suggestion or choose from the drop-down for multiple suggestions. **Select single suggestions** prepares a batch for review. **Apply selected** commits the choices together. You can also apply a single suggestion directly. **Ignore** lasts for the current deck and language in this editor window. **Reset ignored words** checks those words again.
+4. Use **Undo** to reverse the entire batch. Any change expires earlier results. **Check again** refreshes the report. When you select different objects, start a new review from the ribbon.
+5. Before exporting, use **Share → Review deck**. Check any hidden slides, descriptions and speaker notes you plan to include. Resolve warnings manually and reopen **Share** when ready. The privacy check reports concerns and never redacts the presentation.
+
+For a document import, choose **Slides from a document**, then **Read document**. Use **Clear** to start with an empty selection. Expand **Preview speaker notes** to read text that would be shortened on the slide. **Add slides** inserts the selection as one undoable change. Only a pristine first slide can give way to an import. Existing notes and comments are preserved.
+
+### What the checks cover
+
+- Each language or privacy request accepts up to 10,000 nonblank text blocks and 200,000 characters. Narrow the scope if needed. The Privacy Agent receives batches of at most 128 blocks, adjusted to its configured input limit. Multiple matches of the same kind in one block share a finding. High counts, incomplete scans and skipped passages are flagged.
+- Slide and privacy reports display up to 500 findings. Writer applies its own limit. The editor keeps up to four current import or correction proposals in memory. An edit, reopen or recovery invalidates old proposals, including a reopen with the same revision number.
+- The history view withholds entries if verification fails. An accepted edit can succeed even when provenance recording fails. Check the status message for a warning. A locally recorded entry can also fail to reach the shared provenance store.
 
 ## Save and recover
 

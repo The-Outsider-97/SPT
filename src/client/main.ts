@@ -89,6 +89,7 @@ const listLabels = () => model.slides.map((s, i) => new Option(slideLabel(s, i),
 function render(next: State): void {
   effects.stop();
   model = next;
+  agents.changed();
   journal.changed();
   const slide = model.slide;
   readGroups(slide);
@@ -328,7 +329,6 @@ function adopt(next: State, note: string): void {
   paths.close();
   audio.stop();
   keys.hide();
-  agents.reset();
   resetSelection();
   render(next);
   markSaved();
@@ -448,7 +448,7 @@ function editText() {
 const copies = clipboard(editor);
 const slides = slideList(editor, $("slideList"), copies);
 const audio = sounds(editor);
-const shares = sharing(editor);
+const shares = sharing(editor, () => agents.beforeSharing());
 const effects = motion(editor, { soundFor: audio.forEffect, editPath: (id) => { resetSelection([id]); paintSelection(); void editPath(); } });
 const crop = cropping(editor);
 const guides = marginLines(editor);
@@ -491,7 +491,7 @@ const canvas = stage(editor, {
   grouping: { can: () => canGroup(chosen()), canUndo: () => canUngroup(chosen()), group: () => void group(), ungroup: () => void ungroup() },
 });
 const agents = assistant(editor, {
-  output: $("assistantOutput"), language: select("proofLanguage"),
+  output: $("assistantOutput"), language: select("proofLanguage"), scope: select("reviewScope"), finishTools,
   show: () => { right.setOpen(true); $<HTMLDetailsElement>("assistantSection").open = true; $("assistantSection").scrollIntoView({ block: "start" }); },
 });
 /** Open the format panel at a section and put the cursor in one of its fields. */
@@ -505,6 +505,9 @@ function reveal(section: string, id: string): void {
 /* ------------------------------------------------------------------ wiring */
 const on = (id: string, run: () => unknown) => { $(id).onclick = () => void run(); };
 on("fromDocument", agents.fromDocument);
+on("reviewAll", agents.all);
+on("slideChecks", agents.slides);
+on("agentStatus", agents.status);
 on("proofread", agents.proofread);
 on("privacyCheck", agents.privacy);
 on("agentChanges", agents.history);

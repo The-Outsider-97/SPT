@@ -1,6 +1,6 @@
 """Run with python -m applications.spt.tests.browser. Requires Node Playwright and Chrome."""
 from contextlib import contextmanager
-import os
+import argparse
 from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
@@ -26,9 +26,23 @@ def serve(root, doc=None):
         thread.join()
 
 
-def run():
+def review_deck():
+    doc = SPTDocument.new("Review")
+    first = doc.query_slides()[0]["id"]
+    doc.add_shape(first, dict(x=90, y=80, width=410, height=200), text="This is an examplle.")
+    second = doc.add_slide("Conclusion")
+    doc.apply([dict(op="update_slide", slide_id=second, updates={"notes": ["Contact test@example.com"]})])
+    return doc
+
+
+def run(agents=False):
     with TemporaryDirectory() as tmp:
         root = Path(tmp)
+        script = str(Path(__file__).with_suffix(".cjs"))
+        if agents:
+            with serve(root, review_deck()) as url:
+                subprocess.run(["node", script, url, str(root), "agents"], check=True, timeout=300)
+            return
         drawing = SDRWDocument.new("Facade",unit="mm")
         drawing.add_polyline([(0,0),(60,110),(145,0)],closed=True)
         (root/"roof.sdrw").write_bytes(drawing.dumps())
@@ -40,11 +54,13 @@ def run():
         show = SPTDocument.from_bytes(example.dumps())
         show.apply([dict(op="update_slide",slide_id=show.query_slides()[0]["id"],
                          updates={"notes":["Presenter-only notes"]})])
-        for stage in ("show","author","restart","web"):
-            with serve(root, show if stage == "show" else None) as url:
-                subprocess.run(["node", str(Path(__file__).with_suffix(".cjs")), url, str(root), stage],
-                               check=True, timeout=100, env=os.environ.copy())
+        for stage in ("show", "author", "restart", "web", "review"):
+            deck = show if stage == "show" else review_deck() if stage == "review" else None
+            with serve(root / "checks" if stage == "review" else root, deck) as url:
+                subprocess.run(["node", script, url, str(root), stage], check=True, timeout=100)
 
 
 if __name__=="__main__":
-    run()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--agents", action="store_true", help="Exercise the real SLAI agents in a test checkout")
+    run(parser.parse_args().agents)

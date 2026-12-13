@@ -176,3 +176,18 @@ body { overflow: hidden; }
 .key-lane .time-key {overflow:visible;background:#0b8d78;border:1px solid #fff;position:absolute;top:50%;width:13px;height:13px;padding:0;transform:translate(-50%,-50%) rotate(45deg);border-radius:2px;touch-action:none;cursor:ew-resize}
 #playhead {position:absolute;top:1.2rem;bottom:0;width:1px;background:#d04e26;pointer-events:none}
 #easeGraph {background:var(--e-hover);cursor:crosshair;touch-action:none}
+
+/* Keep individual checks readable and independently expandable in a narrow format panel. */
+.assist-check { border-top: 1px solid var(--e-line); min-width: 0; }
+.assist-check > summary { cursor: pointer; font-weight: 650; padding: .5rem 0; }
+.assist-check > div, .assist-actions { display: grid; gap: .45rem; min-width: 0; }
+.assist-check select { max-width: 100%; }
+.assist-list li { grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; }
+.assist-list .btn { max-width: 100%; white-space: normal; height: auto; overflow-wrap: anywhere; }
+.assist-list mark { background: var(--accent-soft); color: var(--accent-ink); padding: 0 .1em; }
+.assist-check .assist-actions {
+  position: sticky; top: 0; z-index: 1; background: var(--e-rail);
+  border-bottom: 1px solid var(--e-line); padding-bottom: .4rem;
+}
+.assist-planned details { white-space: pre-line; }
+.assist-planned summary { cursor: pointer; font-weight: 600; }

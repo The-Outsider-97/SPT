@@ -89,18 +89,22 @@ A deck that uses the newer transitions, the movement effects, motion paths, the 
 
 ## The Assistant
 
-Agents load the first time you use them, which can take a minute, and run on this computer. They read and propose. The deck changes only when you press a button on a proposal, and each change is one Undo step.
+Choose **Whole deck**, **Current slide** or **Selected objects**. **Run all checks** combines the three reviews below. Each section reports its own results, including missing providers, skipped passages and limits. **Share → Review deck** starts a whole-deck review without creating or sending a copy. See the [review walkthrough](docs/AUTHORING.md#review-a-presentation).
 
-| Button | Agent | What happens |
-|---|---|---|
-| **Slides from a document** | Reader Agent | Reads a `.docx`, `.pdf`, `.md`, `.txt` or `.html` file and lists the slides it would make, from headings and lists. Untick any, then **Add slides**. Long paragraphs show their first sentence and keep the full text in the speaker notes. Nothing is summarised or rewritten. A scanned PDF has no text to read. Word headings arrive as plain lines, so check the proposed split. |
-| **Spelling and grammar** | Language Agent spell checker, NLP engine and grammar processor, inside SLAI Writer’s checking layer | Checks titles, slide text and speaker notes in English or Dutch (Dutch uses Writer’s dictionary and rules only). Click a suggestion to apply it, or **Ignore** the word. The first suggestion is not always the right one, so the bulk button only covers findings with a single suggestion. |
-| **Privacy check** | Privacy Agent | Lists email addresses, phone numbers, identity and card numbers, network addresses and mentions of sensitive subjects, with a link to each slide. Names can be missed and pictures are not read. It reports; it does not change the text. |
-| **Agent changes** | Provenance Agent | Shows what was added or corrected from agent proposals and whether that record is intact. The record is `agent_changes.jsonl` in SPT’s data folder; the agent also mirrors each entry into SLAI’s provenance store (`data/provenance/provenance_store.json`). |
+| Control | What it does |
+| --- | --- |
+| **Slide checks** | SPT flags placeholder or repeated titles, empty slides, skipped slides, placeholder text, objects absent from the reading order, and visual descriptions that are missing, generic or file names. These local checks work without an agent. |
+| **Spelling and grammar** | Reviews titles, text boxes, shape labels, image descriptions, table text, chart categories, series names and speaker notes. The report lists the providers that ran. Follow a finding to its object, choose corrections and apply the batch in one undo step. |
+| **Privacy check** | The Privacy Agent checks text, including hidden content in scope. It also examines object names, comments, equation sources and source file names. The report shows locations, categories and available severity levels. It omits matching excerpts. Pictures, embedded file contents and arbitrary package metadata remain outside the check. A clean result cannot guarantee privacy. |
+| **Slides from a document** | The Reader Agent reads Word, PDF, Markdown, plain text or HTML. Preview headings, body text and notes. Select which slides to insert after the current slide. The preview flags partial extraction and the 60-slide cap. A scanned PDF may have no extractable text. |
+| **Agent changes** | The Provenance Agent verifies the local ledger and shows up to 50 entries for this deck. Entries include revisions, import details or correction counts and providers. The app distinguishes ledger failure from failure to mirror an entry into SLAI's provenance store. |
+| **Agent status** | Lists detected modules and reports recorded operations, failure counts and mean duration for up to 200 recent calls in the server session. Use `python -m applications.spt --check` to test loading. |
 
-Proofreading needs `applications/slai_writer`, whose checking layer is reused here without changing Writer.
+English uses SLAI Writer's checking layer when installed. Without Writer, SPT calls SLAI's English spell checker and grammar processor directly. That path offers candidates for lowercase words and localized grammar corrections. Dutch rules require Writer. Dutch spelling also needs a usable word list in SLAI's language library or Writer's default `dictionaries/nl.txt`.
 
-Not included, and why:
+Agents load on demand and run locally. SPT stores the audit ledger as `agent_changes.jsonl` in the presentation data folder. The Provenance Agent can also mirror entries in `data/provenance/provenance_store.json`. Imports include source file names and digests. Corrections omit the original and replacement text from the audit payload.
+
+### Other agent capabilities
 
 | Left out | Reason |
 |---|---|

@@ -50,7 +50,7 @@ async function picture(scene: Scene, type: string, assets: Map<string, string>):
   return new Promise((resolve, reject) => canvas.toBlob((blob) => (blob ? resolve(blob) : reject(Error("A slide could not be drawn."))), type, 0.92));
 }
 
-export function sharing(editor: Editor) {
+export function sharing(editor: Editor, review: () => void) {
   let formats: ShareFormat[] = [];
 
   async function scenes(hidden: boolean): Promise<Scene[]> {
@@ -109,6 +109,7 @@ export function sharing(editor: Editor) {
       body: [labelled("Format", kind), labelled("File name", name), passwordRow, notesRow, hiddenRow, labelled("Deliver", where), info, result],
       actions: [
         { label: "Print…", run: async () => { await print(); return undefined; } },
+        { label: "Review deck", run: () => { queueMicrotask(review); return true as const; } },
         {
           label: "Create copy", kind: "primary", run: async () => {
             const format = chosen();

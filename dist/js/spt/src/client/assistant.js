@@ -1,28 +1,27 @@
 /** The Assistant section: SLAI's agents read the deck (or a document) and propose; nothing changes until a proposal is applied.
  *  Agent calls run beside the edit queue, so the editor stays usable while an agent loads. Only applying goes through the queue. */
-import { ApiError, h, labelled, openDialog, queryString, replace } from "./kit.js";
-const AGENTS = { "slai.reader_agent": "Reader Agent", "slai.language_agent": "Language Agent" };
-const reasonOf = (e) => {
-    if (!(e instanceof ApiError))
-        return e instanceof Error ? e.message : String(e);
-    const reason = e.details?.reason;
-    return reason ? `${e.friendly} (${reason})` : e.friendly;
-};
+import { h, labelled, openDialog, queryString, replace } from "./kit.js";
+import { action, note, reasonOf, reviews } from "./review.js";
+const AGENTS = { "slai.reader_agent": "Reader Agent", "slai.language_agent": "Language Agent", "slai.writer": "SLAI Writer" };
 export function assistant(editor, parts) {
-    const ignored = new Set();
-    let report = null;
-    let turn = 0; // a slower, older answer never replaces a newer one
-    const note = (text, error = false) => h("p", { class: error ? "assist-error" : "muted", text });
-    const show = (...content) => replace(parts.output, ...content.filter((n) => Boolean(n)));
-    const action = (text, run, kind = "") => h("button", { class: `btn small${kind ? " " + kind : ""}`, type: "button", text, on: { click: () => void run() } });
+    let turn = 0;
+    const show = (...content) => replace(parts.output, ...content);
+    const review = reviews(editor, {
+        ...parts,
+        start() { turn++; parts.finishTools(); parts.show(); },
+        correct: (report_id, fixes) => apply("/assistant/proofread/apply", { report_id, fixes }, next => "Corrected " + next.corrected),
+    });
+    let generation = "";
     /** Run one agent task, showing that it is working and then what it found or why it could not. */
     async function ask(working, task, done) {
         const mine = ++turn;
+        review.cancel();
         parts.show();
         show(note(`${working} The first use of an agent can take a minute.`));
         try {
             await editor.edit();
-            await editor.enqueue(async () => { });
+            if (mine !== turn)
+                return;
             const result = await task();
             if (mine !== turn)
                 return;
@@ -30,27 +29,15 @@ export function assistant(editor, parts) {
             parts.show(); // now that it has its length, bring it into view
         }
         catch (e) {
-            if (mine === turn)
-                show(note(reasonOf(e), true));
+            if (mine !== turn)
+                return;
+            show(note(reasonOf(e), true));
             editor.message("The agent could not finish", true);
         }
     }
-    /** Go to the slide, and select the object, that a finding is about. */
-    async function go(place) {
-        if (editor.model.slide.id !== place.slide_id)
-            await editor.switchTo(place.slide_id);
-        if (place.element_id && editor.model.slide.object_ids.includes(place.element_id)) {
-            editor.select([place.element_id]);
-            editor.paintSelection();
-        }
-        if (place.where === "Speaker notes")
-            document.querySelector("details.notes").open = true;
-        if (place.where === "Title")
-            document.querySelector("#slideSection").open = true;
-    }
-    const link = (place) => h("button", { class: "assist-link", type: "button", text: `Slide ${place.slide_number} · ${place.where}`, on: { click: () => void go(place) } });
     /* ------------------------------------------------------------------------------------------------- Reader Agent */
     function fromDocument() {
+        parts.finishTools();
         const file = h("input", { type: "file", id: "documentFile", accept: ".docx,.pdf,.md,.txt,.html" });
         const status = h("p", { class: "muted", attrs: { role: "status" } });
         const dialog = openDialog({
@@ -60,9 +47,10 @@ export function assistant(editor, parts) {
                         const picked = file.files?.[0];
                         if (!picked)
                             throw Error("Choose a document first.");
-                        status.textContent = "Reading… the first time can take a minute.";
+                        status.textContent = "Reading the document. The first use can take a minute.";
                         try {
-                            return await editor.api.upload("/assistant/outline" + queryString({ name: picked.name }), picked);
+                            await editor.edit();
+                            return await editor.api.upload("/assistant/outline" + queryString({ name: picked.name, ...editor.version() }), picked);
                         }
                         catch (e) {
                             status.textContent = "";
@@ -74,13 +62,20 @@ export function assistant(editor, parts) {
             choose(outline); });
     }
     function choose(outline) {
-        const boxes = outline.slides.map(() => h("input", { type: "checkbox", checked: true }));
-        const rows = outline.slides.map((slide, i) => h("label", { class: "assist-planned" }, boxes[i], h("span", {}, h("strong", { text: slide.title }), h("span", { class: "muted", text: slide.lines.join("\n") }), slide.notes.length ? h("em", { class: "muted", text: "The full text is kept in the speaker notes." }) : null)));
+        const boxes = outline.slides.map((_, i) => h("input", { id: "plan-" + i, type: "checkbox", checked: true }));
+        const count = note("");
+        const refresh = () => { count.textContent = boxes.filter(box => box.checked).length + " of " + boxes.length + " selected"; };
+        const toggle = (checked) => { boxes.forEach(box => { box.checked = checked; }); refresh(); };
+        boxes.forEach(box => { box.onchange = refresh; });
+        refresh();
+        const rows = outline.slides.map((slide, i) => h("div", { class: "assist-planned" }, boxes[i], h("span", {}, h("label", { htmlFor: boxes[i].id }, h("strong", { text: slide.title })), h("span", { class: "muted", text: slide.lines.join("\n") }), slide.notes.length ? h("details", {}, h("summary", { text: "Preview speaker notes" }), slide.notes.join("\n")) : null)));
         openDialog({
-            title: `Slides from ${outline.name}`,
+            title: "Slides from " + outline.name,
             body: [
-                h("p", { text: "Untick what you do not want. The slides go after the current one; one Undo removes them all." }),
-                outline.truncated ? h("p", { class: "assist-error", text: "The document is long: only the first 60 slides are listed." }) : null,
+                h("p", { text: "Choose the slides to insert after the current slide. One Undo removes them together." }),
+                outline.partial ? note("The Reader Agent recovered only part of the document. Compare the preview with the original.", true) : null,
+                outline.truncated ? note("Only the first 60 slides are listed. Import the remaining sections separately.", true) : null,
+                h("div", { class: "row" }, action("Select all", () => toggle(true)), action("Clear", () => toggle(false)), count),
                 h("div", { class: "assist-outline" }, ...rows),
             ],
             actions: [{ label: "Add slides", kind: "primary", run: async () => {
@@ -100,53 +95,45 @@ export function assistant(editor, parts) {
         let ok = false;
         await editor.enqueue(async () => {
             const next = await editor.api.post(path, { ...editor.version(), slide: editor.model.slide.id, ...body });
-            editor.select([]);
+            if (path === "/assistant/outline/apply")
+                editor.select([]);
             editor.render(next);
-            editor.message(done(next) + (next.audit.recorded ? "" : ` · not written to the agent record: ${next.audit.reason}`), !next.audit.recorded);
+            const warning = !next.audit.recorded ? "Change record unavailable. " + next.audit.reason
+                : next.audit.mirrored === false ? "Recorded locally. " + next.audit.reason : "";
+            editor.message(done(next) + (warning ? " · " + warning : ""), !!warning);
             ok = true;
         });
         return ok;
     }
-    /* ----------------------------------------------------------------------------------------------- Language Agent */
-    function proofread() {
-        return ask("Checking spelling and grammar.", () => editor.api.post("/assistant/proofread", { ...editor.version(), language: parts.language.value, ignore: [...ignored] }), (next) => { report = next; drawReport(); });
-    }
-    async function correct(fixes) {
-        const ok = await apply("/assistant/proofread/apply", { report_id: report.report_id, fixes }, (next) => `Corrected ${next.corrected}`);
-        if (ok)
-            await proofread();
-        else
-            show(note("The deck changed since it was checked."), action("Check again", proofread));
-    }
-    function drawReport() {
-        const { issues, reason, providers, truncated } = report;
-        // Only findings with a single possible answer are fixed together: a first guess among several is often wrong.
-        const sure = issues.filter((i) => !i.locked && i.suggestions.length === 1);
-        show(h("p", { class: "assist-head", text: issues.length ? `${issues.length} to review` : "No spelling or grammar mistakes found." }), reason ? note(reason, true) : null, truncated ? note("Only the first findings are listed. Fix some and check again.") : null, sure.length > 1 ? action(`Fix the ${sure.length} with one suggestion`, () => correct(sure.map((i) => ({ id: i.id, replacement: i.suggestions[0] })))) : null, h("ul", { class: "assist-list" }, ...issues.map((issue) => h("li", {}, link(issue), h("p", {}, issue.context[0], h("mark", { text: issue.word }), issue.context[1]), h("p", { class: "muted", text: issue.locked ? `${issue.message} This object is locked.` : issue.message }), h("div", { class: "row" }, ...(issue.locked ? [] : issue.suggestions.slice(0, 3).map((s) => action(s || "(remove)", () => correct([{ id: issue.id, replacement: s }]), "primary"))), action("Ignore", () => {
-            ignored.add(issue.word.toLowerCase());
-            report.issues = report.issues.filter((i) => i.word.toLowerCase() !== issue.word.toLowerCase());
-            drawReport();
-        }, "ghost"))))), note(`Checked by: ${providers.join(", ")}. Names and acronyms are mostly left alone.`));
-    }
-    /* ------------------------------------------------------------------------------------------------ Privacy Agent */
-    function privacy() {
-        return ask("Looking for personal data and secrets.", () => editor.api.post("/assistant/privacy", editor.version()), ({ findings }) => show(h("p", { class: "assist-head", text: findings.length ? `${findings.length} to review before sharing` : "Nothing found." }), h("ul", { class: "assist-list" }, ...findings.map((f) => h("li", {}, link(f), h("p", {}, h("strong", { text: f.kind }), f.preview ? ` ${f.preview}` : "")))), note("Checked: titles, slide text, speaker notes and image descriptions. Pictures themselves are not read, and names can be missed."), action("Check again", privacy)));
+    function status() {
+        return ask("Reading agent activity.", () => editor.api.get("/assistant"), ({ agents, health, writer }) => show(h("p", { class: "assist-head", text: "Agent activity" }), note(health.calls + " calls recorded. Counts cover " + health.basis + "."), ...health.operations.map(op => h("div", {}, h("strong", { text: op.agent + " · " + op.operation }), note(op.calls + " calls · " + op.failures + " failed" + (op.mean_ms === undefined ? "" : " · average " + Math.round(op.mean_ms) + " ms")))), h("p", { class: "assist-head", text: "Available modules" }), note("A detected module may still need a model or another package to run."), h("ul", { class: "assist-list" }, ...agents.map(agent => h("li", {}, h("strong", { text: agent.label }), note(agent.purpose + (agent.present ? " · detected" : " · missing"), !agent.present)))), note(writer ? "Writer detected. Dutch spelling also needs a Dutch dictionary." : "Writer absent. English can use the SLAI providers directly. Dutch requires Writer."), action("Refresh", status)));
     }
     /* --------------------------------------------------------------------------------------------- Provenance Agent */
     function history() {
-        return ask("Reading the record.", () => editor.api.get("/assistant/history"), ({ intact, records }) => show(h("p", { class: "assist-head", text: "Changes made from agent proposals" }), note(intact ? "The record is intact." : "The record has been altered or damaged since it was written.", !intact), records.length
-            ? h("ul", { class: "assist-list" }, ...records.map((r) => h("li", {}, h("strong", { text: AGENTS[r.agent] || r.agent }), h("p", { text: r.kind === "slides.imported" ? `Added ${r.detail.slides} slides from ${r.detail.source}` : `Corrected ${r.detail.corrections} in the text` }), h("p", { class: "muted", text: new Date(r.at * 1000).toLocaleString() }))))
+        return ask("Reading the record.", () => editor.api.get("/assistant/history"), ({ intact, records }) => show(h("p", { class: "assist-head", text: "Changes made from agent proposals" }), note(intact ? "The record is intact." : "The record has been altered or damaged since it was written.", !intact), !intact ? note("Unverified entries are hidden.") : records.length
+            ? h("ul", { class: "assist-list" }, ...records.map((r) => h("li", {}, h("strong", { text: AGENTS[r.agent] || r.agent }), r.revision ? note("Revision " + r.revision.before + " → " + r.revision.after) : null, h("p", { text: r.kind === "slides.imported" ? `Added ${r.detail.slides} slides from ${r.detail.source}` : `Corrected ${r.detail.corrections} in the text` }), r.detail.providers ? note([r.detail.scope, r.detail.language, ...r.detail.providers].join(" · ")) : null, h("p", { class: "muted", text: new Date(r.at * 1000).toLocaleString() }))))
             : note("No agent has changed this deck yet.")));
     }
-    show(note("Your SLAI agents run on this computer and only when you press a button. They propose; you decide what changes."));
+    function reset() {
+        turn++;
+        review.reset();
+        show(note("Choose a review scope on the Assistant tab. Checks run locally. Only the changes you accept are applied."));
+    }
+    reset();
     return {
-        fromDocument, proofread, privacy, history,
-        /** A different deck: what was found in the last one no longer applies. */
-        reset() {
-            turn++;
-            report = null;
-            ignored.clear();
-            show(note("Press a button on the Assistant tab."));
+        fromDocument, status, history, reset,
+        slides: () => review.run("slides"), proofread: () => review.run("proofread"),
+        privacy: () => review.run("privacy"), all: () => review.run("all"),
+        beforeSharing() {
+            document.querySelector('[aria-controls="tabAssistant"]')?.click();
+            parts.scope.value = "deck";
+            void review.run("all");
+        },
+        changed() {
+            if (generation && generation !== editor.model.generation)
+                reset();
+            generation = editor.model.generation;
+            review.changed();
         },
     };
 }

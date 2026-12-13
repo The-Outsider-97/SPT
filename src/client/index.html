@@ -170,6 +170,14 @@
       </div>
       <div class="ribbon-panel" id="tabAssistant" role="tabpanel" hidden>
         <div class="ribbon-group">
+          <div class="ribbon-controls">
+            <label>Scope <select id="reviewScope"><option value="deck">Whole deck</option><option value="slide">Current slide</option><option value="selection">Selected objects</option></select></label>
+            <button class="rbtn" type="button" id="reviewAll" data-glyph="check-circle" title="Check slides, privacy, spelling and grammar">Run all checks</button>
+            <button class="rbtn" type="button" id="slideChecks" data-glyph="layout">Slide checks</button>
+          </div>
+          <span class="ribbon-label">Review</span>
+        </div>
+        <div class="ribbon-group">
           <div class="ribbon-controls"><button class="rbtn" type="button" id="fromDocument" data-glyph="file">Slides from a document</button></div>
           <span class="ribbon-label">Reader Agent</span>
         </div>
@@ -185,8 +193,10 @@
           <span class="ribbon-label">Privacy Agent</span>
         </div>
         <div class="ribbon-group">
-          <div class="ribbon-controls"><button class="rbtn" type="button" id="agentChanges" data-glyph="history">Agent changes</button></div>
-          <span class="ribbon-label">Provenance Agent</span>
+          <div class="ribbon-controls"><button class="rbtn" type="button" id="agentChanges" data-glyph="history">Agent changes</button>
+            <button class="rbtn" type="button" id="agentStatus" data-glyph="list">Agent status</button>
+          </div>
+          <span class="ribbon-label">Activity</span>
         </div>
       </div>
     </nav>

@@ -52,6 +52,108 @@ const [url,root,stage]=process.argv.slice(2);
   }
   await page.goto(url);
   await page.waitForFunction(()=>document.querySelector("#status").textContent==="Ready");
+  if(stage==="agents" || stage==="review"){
+    const output = $("#assistantOutput");
+    const assistant = () => $('[aria-controls="tabAssistant"]').click();
+    const button = name => page.getByRole("button", {name, exact:true});
+    const check = kind => $('[data-check="'+kind+'"]');
+    const complete = async () => {
+      await button("Check again").waitFor({timeout:135000});
+      assert.doesNotMatch(await output.innerText(), /unavailable/);
+      if (process.env.SPT_SCREENSHOT) await page.screenshot({path:process.env.SPT_SCREENSHOT});
+    };
+    const initial = await state();
+    await assistant();
+    if(stage==="review"){
+      await $("#reviewScope").selectOption("selection");
+      await click("slideChecks");
+      await output.getByText(/Select one or more objects/).waitFor();
+      await $("#reviewScope").selectOption("deck");
+      await click("slideChecks");
+      await complete();
+      assert.equal((await state()).revision,initial.revision);
+      await check("slides").getByRole("button",{name:"Slide 1 · Title"}).click();
+      assert.ok(await $("#slideTitle").evaluate(el=>el===document.activeElement));
+      await $("#slideTitle").fill("Design options");
+      await edit(()=>$("#slideTitle").press("Tab"));
+      await output.getByText(/Previous results have expired/).waitFor();
+      await button("Check again").click();
+      await complete();
+      assert.match(await check("slides").innerText(),/no visible objects/);
+      // Deliver a real response after editing to ensure an older result cannot repaint the panel.
+      let resume;
+      const gate = new Promise(resolve => { resume = resolve; });
+      let markHeld;
+      const held = new Promise(resolve => { markHeld = resolve; });
+      await page.route("**/api/assistant/slides", async route => {
+        const response = await route.fetch();
+        markHeld();
+        await gate;
+        await route.fulfill({response});
+      }, {times:1});
+      await click("slideChecks");
+      await held;
+      await $("#slideTitle").fill("Updated during review");
+      await edit(()=>$("#slideTitle").press("Tab"));
+      await output.getByText(/Previous results have expired/).waitFor();
+      const delivered = page.waitForResponse("**/api/assistant/slides");
+      resume();
+      await delivered;
+      await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+      assert.match(await output.innerText(),/Previous results have expired/);
+      await click("agentStatus");
+      await output.getByText(/0 calls recorded/).waitFor();
+      console.log("Review scope, native checks, field navigation, expiry and lazy agent status passed");
+      return;
+    }
+    await $("#canvas [data-object]").first().click();
+    await $("#reviewScope").selectOption("selection");
+    await click("privacyCheck");
+    await complete();
+    assert.doesNotMatch(await output.innerText(), /Email address/);
+    await click("share");
+    await button("Review deck").click();
+    await complete();
+    assert.equal(await $("#reviewScope").inputValue(),"deck");
+    assert.equal((await state()).revision,initial.revision);
+    assert.match(await check("privacy").innerText(),/Email address/);
+    assert.doesNotMatch(await check("privacy").textContent(),/@example/);
+    await check("privacy").getByRole("button",{name:/Slide 2/}).first().click();
+    await page.waitForFunction(()=>document.querySelector("#notes")===document.activeElement);
+    const correction=check("proofread").getByRole("combobox",{name:/Correction for examplle/});
+    await check("proofread").getByRole("button",{name:/Slide 1/}).first().click();
+    await page.waitForFunction(()=> {
+      const field = document.querySelector("#objectText");
+      return field === document.activeElement && field.value.slice(field.selectionStart, field.selectionEnd) === "examplle";
+    });
+    await correction.selectOption({label:"example"});
+    await edit(()=>button("Apply selected (1)").click());
+    await output.getByText("Whole deck · revision " + (initial.revision+1), {exact:true}).waitFor({timeout:45000});
+    await complete();
+    assert.equal(await check("proofread").locator("mark").filter({hasText:"examplle"}).count(),0);
+    await click("agentChanges");
+    await output.getByText("The record is intact.").waitFor({timeout:45000});
+    assert.match(await output.innerText(),/Corrected 1/);
+    await edit(()=>click("undo"));
+    await $("#slidePick").selectOption(initial.slide.id);
+    await page.waitForFunction(()=>document.querySelector("#canvas").textContent.includes("examplle"));
+    await click("fromDocument");
+    await $("#documentFile").setInputFiles({name:"review.md", mimeType:"text/markdown", buffer:Buffer.from("# One\n\nDesign.\n\n# Two\n\n"+"A longer sentence. ".repeat(14))});
+    await button("Read document").click();
+    await button("Clear").waitFor({timeout:45000});
+    await button("Clear").click();
+    await $("#plan-1").check();
+    await page.getByText("1 of 2 selected").waitFor();
+    await page.getByText("Preview speaker notes").click();
+    await edit(()=>button("Add slides").click());
+    assert.equal((await state()).slides.length,3);
+    await page.waitForFunction(()=>document.querySelector("#slideTitle").value==="Two");
+    assert.match(await $("#notes").inputValue(),/A longer sentence/);
+    await edit(()=>click("undo"));
+    assert.equal((await state()).slides.length,2);
+    console.log("Real privacy, scoped review, English correction, provenance, selective Reader import and undo passed");
+    return;
+  }
   if(stage==="show"){
     await click("present");
     await page.waitForURL("**/present.html");

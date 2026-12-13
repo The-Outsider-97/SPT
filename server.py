@@ -30,7 +30,8 @@ from src.utils.spt import MIME_TYPE, ConflictError, SPTDocument, SPTError
 from . import share, sounds
 from .workspace import AutoSave, DEFAULTS
 from src.utils.presentation_formats.spt_visual import LIMIT, MIMES
-from .assistant import Assistant, deck_texts
+from .assistant import Assistant
+from .review import Scope, corrections, deck_texts, slide_checks
 
 ROOT = Path(__file__).parent
 TOOLS_WEB = ROOT.parent / "tools" / "web"
@@ -60,6 +61,7 @@ class Studio:
     def replace(self, document):
         self.document = document
         self.generation = token_hex(12)
+        self.proposals = {}
         self.show = None
         self.show_id = None
         if hasattr(self, "autosave"):
@@ -68,6 +70,7 @@ class Studio:
     def state(self, selected=None):
         doc = self.document
         self.autosave.changed()
+        self.proposals = {k: v for k, v in self.proposals.items() if v["revision"] == doc.revision}
         slides = doc.query_slides(limit=None)
         if selected not in {s["id"] for s in slides}:
             selected = slides[0]["id"]
@@ -95,6 +98,20 @@ class Studio:
             else f"{count} object{'' if count == 1 else 's'}"
         )
         return {"kind": self.clip["kind"], "label": label}
+
+    def remember(self, version, kind, value):
+        """Publish only against the exact deck snapshot used by an agent. Called under the studio lock."""
+        self.check(version)
+        self.proposals[kind, value["id"]] = {**value, "revision": self.document.revision}
+        while len(self.proposals) > 4:
+            del self.proposals[next(iter(self.proposals))]
+
+    def proposal(self, data, kind, key):
+        self.check(data)
+        value = self.proposals.get((kind, data.get(key)))
+        if not value or value["revision"] != self.document.revision:
+            raise Conflict("This proposal is no longer current. Run the check or read the document again.")
+        return value
 
     def check(self, data):
         if data.get("generation") != self.generation or str(data.get("revision")) != str(
@@ -509,21 +526,27 @@ def assistant_status(app, req):
 
 @route("POST", "assistant/outline", locked=False)
 def read_document(app, req):
-    return app.assistant.read_document(req.str_query("name", max_len=260), req.bytes(UPLOAD_LIMIT))
+    with app.lock:
+        if "generation" in req.query or "revision" in req.query:
+            app.check(req.query)
+        version = {"generation": app.generation, "revision": app.document.revision}
+    outline = app.assistant.read_document(req.str_query("name", max_len=260), req.bytes(UPLOAD_LIMIT))
+    with app.lock:
+        app.remember(version, "reader", outline)
+    return outline
 
 
 @route("POST", "assistant/outline/apply", locked=False)
 def add_outline(app, req):
     """The chosen slides of the document just read go after the current slide, as one undoable step."""
     data = req.json()
-    outline = app.assistant.outline
-    if not outline or outline["id"] != data.get("outline_id"):
-        raise Conflict("That document is no longer held. Read it again.")
-    picks = data.get("picks")
-    if not picks or any(type(i) is not int or not 0 <= i < len(outline["slides"]) for i in picks):
-        raise BadRequest("Choose at least one slide.")
     with app.lock:
-        app.check(data)
+        outline = app.proposal(data, "reader", "outline_id")
+        picks = data.get("picks")
+        if (not isinstance(picks, list) or not picks or len(picks) > len(outline["slides"])
+                or any(type(i) is not int or not 0 <= i < len(outline["slides"]) for i in picks)
+                or len(set(picks)) != len(picks)):
+            raise BadRequest("Choose at least one slide and select each slide once.")
         doc = app.document
         before = doc.revision
         operations, added = _outline_operations(doc, outline, picks, data.get("slide"))
@@ -536,7 +559,8 @@ def add_outline(app, req):
         deck,
         before,
         after,
-        {"source": outline["name"], "sha256": outline["sha256"], "slides": len(added)},
+        {"source": outline["name"], "sha256": outline["sha256"], "slides": len(added),
+         "pages": [i + 1 for i in picks], "partial": bool(outline.get("partial") or outline.get("truncated"))},
     )
     return state
 
@@ -570,7 +594,7 @@ def _outline_operations(doc, outline, picks, current):
                 "name": name,
                 "bounds": bounds,
                 "text": value.split("\n")[0],
-                "style": {"font_size": round(size * scale, 2)},
+                "style": {"font_size": round(size * scale, 2), "text_fit": "auto"},
             }
         )
         if "\n" in value:  # one paragraph per line, as when it is typed
@@ -592,44 +616,60 @@ def _outline_operations(doc, outline, picks, current):
                 "updates": {"notes": planned["notes"], "source_refs": [source]},
             }
         )
-    # A new deck's untouched first slide gives way to the imported ones.
-    if len(order) == 1 and not doc.slide_details(current, include_elements=False)["object_ids"]:
+    # Only replace the pristine placeholder. An empty slide may still contain private notes or comments.
+    original = doc.slide_details(current, include_elements=False)
+    if (len(order) == 1 and doc.revision == 1 and original["title"] == "Title slide"
+            and not any(original[k] for k in ("object_ids", "notes", "comments", "source_refs", "background", "hidden"))
+            and original["transition"] == {"kind": "cut", "duration": 0.0}
+            and not any(original["timeline"].values())):
         operations.append({"op": "remove_slide", "slide_id": current, "unlink": True})
     return operations, added
+
+
+@route("POST", "assistant/slides")
+def review_slides(app, req):
+    data = req.json()
+    app.check(data)
+    return slide_checks(app.document, Scope.parse(data))
 
 
 @route("POST", "assistant/proofread", locked=False)
 def proofread(app, req):
     data = req.json()
-    ignore = [w for w in data.get("ignore", []) if isinstance(w, str)][:2000]
+    ignore = data.get("ignore", [])
+    if not isinstance(ignore, list):
+        raise BadRequest("Expected a list of words to ignore.")
+    ignore = [w for w in ignore if isinstance(w, str)][:2000]
+    scope = Scope.parse(data)
     with app.lock:
         app.check(data)
-        texts, revision = deck_texts(app.document), app.document.revision
-    root = find_slai_root()
-    return app.assistant.proofread(
-        texts, revision, root=root, language=data.get("language", "en"), ignore=ignore
+        texts = deck_texts(app.document, alt_text=True, scope=scope)
+        revision = app.document.revision
+    proposal = {"scope": scope.kind}
+    result = app.assistant.proofread(
+        texts, revision, root=find_slai_root(), language=data.get("language", "en"), ignore=ignore, proposal=proposal
     )
+    with app.lock:
+        app.remember(data, "language", proposal)
+    return result
 
 
 @route("POST", "assistant/proofread/apply", locked=False)
 def correct(app, req):
     data = req.json()
-    fixes = data.get("fixes")
-    if not isinstance(fixes, list) or not all(isinstance(f, dict) for f in fixes):
-        raise BadRequest("Choose a correction.")
     with app.lock:
-        app.check(data)
+        report = app.proposal(data, "language", "report_id")
         doc = app.document
         before = doc.revision
-        operations, count = app.assistant.corrections(doc, data.get("report_id"), fixes)
-        if not operations:
-            raise BadRequest("Those words are in locked objects. Unlock them first.")
+        operations, count = corrections(doc, report, data.get("fixes"))
         doc.apply(operations, expected_revision=before)
         app.show = None
         state, deck, after = app.state(data.get("slide")), doc.document_id, doc.revision
     state["corrected"] = count
+    actor = "slai.language_agent" if any(p.startswith("SLAI ") for p in report["providers"]) else "slai.writer"
     state["audit"] = app.assistant.record(
-        "text.corrected", "slai.language_agent", deck, before, after, {"corrections": count}
+        "text.corrected", actor, deck, before, after,
+        {"corrections": count, "scope": report["scope"], "language": report["language"], "providers": report["providers"]},
     )
     return state
 
@@ -639,8 +679,11 @@ def privacy(app, req):
     data = req.json()
     with app.lock:
         app.check(data)
-        texts = deck_texts(app.document, alt_text=True)
-    return app.assistant.privacy(texts)
+        texts = deck_texts(app.document, privacy=True, scope=Scope.parse(data))
+    result = app.assistant.privacy(texts)
+    with app.lock:
+        app.check(data)
+    return result
 
 
 @route("GET", "assistant/history", locked=False)

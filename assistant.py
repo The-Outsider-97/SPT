@@ -2,12 +2,12 @@
 
 * **Reader Agent** reads a Word, PDF, Markdown, text or HTML file, and SPT lays its text out as slides.
 * **Language Agent** tools (SLAI's spell checker, NLP engine and grammar processor) proofread titles, slide text and speaker notes,
-  through the same checking layer SLAI Writer uses (``applications.slai_writer.proofing``).
+  using SLAI Writer's checking layer when installed. English can use the providers directly.
 * **Privacy Agent** looks for personal data and secrets before a deck is shared.
 * **Provenance Agent** keeps a tamper-evident record of every change made from an agent's proposal.
 
 Agents load on first use through :class:`~applications.tools.agents.AgentHub`, never at start-up, and run outside the editor's lock so
-that editing carries on while one is loading. When one cannot be loaded the feature says so and why; nothing stands in for it.
+that editing carries on while one is loading. Results identify the providers that ran and any missing components.
 
 The language model behind rewriting, summarising and translation is deliberately not offered here: see the README.
 """
@@ -15,6 +15,7 @@ The language model behind rewriting, summarising and translation is deliberately
 from __future__ import annotations
 
 import importlib
+import importlib.util
 import re
 from hashlib import sha256
 from pathlib import Path, PurePosixPath
@@ -23,9 +24,11 @@ from tempfile import TemporaryDirectory
 from threading import RLock
 
 from applications.tools.agents import AgentHub, AgentSpec
-from applications.tools.errors import BadRequest, Conflict, DependencyMissing
+from applications.tools.errors import BadRequest, DependencyMissing
+from applications.tools.storage import default_data_dir
 
 from .outline import slides_from_text
+from .review import MAX_FINDINGS, _splice, deck_texts, location  # retained imports for existing integrations
 
 SPECS = (
     AgentSpec("reader", "Reader Agent", "reader_agent", "ReaderAgent", "slides from a document"),
@@ -38,7 +41,6 @@ SPECS = (
 PROOFREADER = "applications.slai_writer.proofing"
 DOCUMENT_TYPES = (".docx", ".pdf", ".md", ".txt", ".html")
 LANGUAGES = ("en", "nl")
-MAX_TEXT = 200_000  # characters proofread or scanned in one request
 KINDS = {
     "email": "Email address",
     "phone": "Phone number",
@@ -49,7 +51,6 @@ KINDS = {
     "national_id": "Identity number",
     "date_of_birth": "Date that may be a birth date",
 }
-WHERE = {"title": "Title", "text": "Text", "notes": "Speaker notes", "alt": "Image description"}
 
 
 def make_hub(**options):
@@ -63,63 +64,11 @@ def make_hub(**options):
     return hub
 
 
-def _lines(value):
-    """Speaker notes are a list; each entry is a string or a record with text."""
-    for index, entry in enumerate(value):
-        text = entry if isinstance(entry, str) else entry.get("text") if isinstance(entry, dict) else None
-        if isinstance(text, str):
-            yield index, text
-
-
-def _splice(runs, start, end, replacement):
-    """Replace characters ``start:end`` of a paragraph, each run keeping its own style."""
-    out, position = [], 0
-    for run in runs:
-        text, size = run["text"], len(run["text"])
-        if position <= start < position + size:
-            text = text[: start - position] + replacement + text[max(end - position, 0) :]
-        elif start < position < end:
-            text = text[end - position :]
-        position += size
-        if text:
-            out.append({**run, "text": text})
-    return out or [{**runs[0], "text": ""}]
-
-
-def deck_texts(doc, *, alt_text=False):
-    """Every line of words in the deck, each with where it came from."""
-    out = []
-    for number, row in enumerate(doc.query_slides(limit=None), 1):
-        slide = doc.slide_details(row["id"])
-
-        def add(where, text, element=None, line=0, entry=0, locked=False):
-            if text.strip():
-                out.append(
-                    {
-                        "slide_id": slide["id"],
-                        "slide_number": number,
-                        "where": where,
-                        "element_id": element,
-                        "entry": entry,
-                        "line": line,
-                        "text": text,
-                        "locked": locked,
-                    }
-                )
-
-        add("title", slide["title"])
-        for element in slide["elements"]:
-            if element["kind"] in {"shape", "text"} and "paragraphs" in element["payload"]:
-                for line, paragraph in enumerate(element["payload"]["paragraphs"]):
-                    add("text", "".join(r["text"] for r in paragraph["runs"]), element["id"], line, locked=element["locked"])
-            if alt_text and element["accessibility"].get("alt_text"):
-                add("alt", element["accessibility"]["alt_text"], element["id"])
-        for entry, text in _lines(slide["notes"]):
-            for line, part in enumerate(text.split("\n")):
-                add("notes", part, line=line, entry=entry)
-    if sum(len(item["text"]) for item in out) > MAX_TEXT:
-        raise BadRequest("This deck has too much text to check in one go.")
-    return out
+def writer_present(module=PROOFREADER):
+    try:
+        return importlib.util.find_spec(module) is not None
+    except (ImportError, ValueError):
+        return False
 
 
 class Assistant:
@@ -128,16 +77,15 @@ class Assistant:
         self.data_dir = Path(data_dir) if data_dir else None
         self.proofreader_module = proofreader_module
         self.lock = RLock()  # agents are used one request at a time
-        self.outline = None  # the last document read, waiting to be turned into slides
-        self.report = None  # the last proofreading, waiting for fixes to be applied
         self._proofreader = None
 
     def status(self):
         """Cheap: says which agents this SLAI checkout has, without loading any of them."""
         rows = []
         for key, spec in self.hub.specs.items():
-            rows.append({"key": key, "label": spec.label, "present": self.hub.present(key)})
-        return {"agents": rows, "document_types": list(DOCUMENT_TYPES)}
+            rows.append({"key": key, "label": spec.label, "purpose": spec.purpose, "present": self.hub.present(key)})
+        return {"agents": rows, "document_types": list(DOCUMENT_TYPES), "health": self.hub.health(),
+                "writer": writer_present(self.proofreader_module)}
 
     # ------------------------------------------------------------------------------------------- Reader Agent
     def read_document(self, name, raw):
@@ -161,22 +109,28 @@ class Assistant:
                         "use_cache": False,
                     }
                 )
+                if not isinstance(answer, dict) or answer.get("status") not in {"ok", "partial"}:
+                    raise BadRequest("The Reader Agent could not parse that document.")
+                call["request_id"] = answer.get("request_id")
                 documents = (answer.get("payload") or {}).get("documents") or []
                 content = documents[0].get("content") if documents else None
-                call["ok"] = isinstance(content, str)
+                call["ok"] = isinstance(content, str) and bool(content.strip())
         if not isinstance(content, str) or not content.strip():
             raise BadRequest(
                 "The Reader Agent found no text in that file. A scanned page is a picture and has none.",
                 details={"status": str(answer.get("status"))},
             )
         slides, truncated = slides_from_text(content, suffix, Path(name).stem)
-        self.outline = {
-            "id": token_hex(8),
+        if not slides:
+            raise BadRequest("No usable headings or paragraphs were found in that document.")
+        return {
+            "id": token_hex(16),
+            "truncated": truncated,
+            "partial": answer["status"] == "partial",
             "name": name,
             "sha256": sha256(raw).hexdigest(),
             "slides": slides,
         }
-        return {**self.outline, "truncated": truncated}
 
     # ----------------------------------------------------------------------------------------- Language Agent
     def _writer_proofreader(self, root):
@@ -184,6 +138,12 @@ class Assistant:
             try:
                 module = importlib.import_module(self.proofreader_module)
             except ImportError as exc:
+                if (
+                    self.proofreader_module == PROOFREADER
+                    and isinstance(exc, ModuleNotFoundError)
+                    and exc.name in ("applications.slai_writer", PROOFREADER)
+                ):
+                    return None
                 raise DependencyMissing(
                     "Proofreading uses SLAI Writer's checking layer, which was not found",
                     details={"reason": str(exc)},
@@ -191,6 +151,7 @@ class Assistant:
                 ) from exc
             self._proofreader = module.Proofreader(
                 slai_root=root,
+                data_dir=default_data_dir("writer", "Writer"),
                 spell_provider=lambda: self.hub.require("spelling"),
                 grammar_provider=self._grammar,
             )
@@ -225,139 +186,149 @@ class Assistant:
                     )
         return found
 
-    def proofread(self, texts, revision, *, root, language="en", ignore=()):
+    def _english(self, blocks, ignore):
+        """Use the installed SLAI providers directly when the optional Writer package is absent."""
+        providers, reasons, findings = [], [], []
+        ignored = {word.casefold() for word in ignore}
+        try:
+            checker = self.hub.require("spelling")
+            with self.hub.timed("Language Agent", "spelling"):
+                for key, text, _ in blocks:
+                    for check in checker.check_text(text, auto_correct=False).checks:
+                        word = check.original
+                        if (check.is_correct or not check.checkable or not check.span or not word.isalpha()
+                                or not word.islower() or word.casefold() in ignored):
+                            continue
+                        start, end = check.span
+                        if text[start:end] != word:
+                            continue
+                        suggestions = [s.word for s in check.suggestions[:3]]
+                        if suggestions:
+                            findings.append(dict(block=key, start=start, end=end, text=word, category="spelling",
+                                                 message="Check this spelling.", suggestions=suggestions))
+                    if len(findings) >= MAX_FINDINGS:
+                        break
+            providers.append("SLAI spell checker")
+        except DependencyMissing as exc:
+            reasons.append(exc.message)
+        try:
+            for issue in self._grammar([(key, text) for key, text, _ in blocks]):
+                key, start, end = issue["block"], issue["start"], issue["end"]
+                findings.append(dict(block=key, start=start, end=end, text=blocks[int(key)][1][start:end],
+                                     message=issue["message"], category="grammar", suggestions=[issue["replacement"]]))
+            providers.append("SLAI grammar processor")
+        except DependencyMissing as exc:
+            reasons.append(exc.message)
+        if not providers:
+            raise DependencyMissing("No English checking provider could load", details={"reason": ". ".join(reasons)})
+        return findings[:MAX_FINDINGS], providers, reasons, len(findings) >= MAX_FINDINGS, []
+
+    def proofread(self, texts, revision, *, root, language="en", ignore=(), proposal=None):
         if language not in LANGUAGES:
             raise BadRequest("Proofreading is available for English and Dutch.")
-        blocks = [
-            (str(i), item["text"], "heading" if item["where"] == "title" else "paragraph")
-            for i, item in enumerate(texts)
-        ]
+        blocks = [(str(i), item["text"], "heading" if item["where"] in {"title", "deck"} else "paragraph")
+                  for i, item in enumerate(texts)]
+        if not blocks:
+            raise BadRequest("There is no text in this scope to proofread.")
         with self.lock:
             checker = self._writer_proofreader(root)
-            notes = []
-            if language == "en":
-                try:
-                    self.hub.require("spelling")
-                except DependencyMissing as exc:
-                    notes.append(f"{exc.message}.")
-            with self.hub.timed("Language Agent", "proofread"):
-                result = checker.check(
-                    blocks, language=language, kinds=("spelling", "grammar"), known_words=ignore
-                )
-        issues = []
-        for issue in result.issues:
-            item = texts[int(issue["block"])]
-            issues.append(
-                {
-                    "id": f"{issue['block']}-{issue['start']}-{issue['id']}",
-                    "slide_id": item["slide_id"],
-                    "slide_number": item["slide_number"],
-                    "where": WHERE[item["where"]],
-                    "element_id": item["element_id"],
-                    "locked": item["locked"],
-                    "word": issue["text"],
-                    "message": issue["message"],
-                    "suggestions": issue["suggestions"],
-                    "context": issue["context"],
-                    "category": issue["category"],
-                    "_block": int(issue["block"]),
-                    "_start": issue["start"],
-                    "_end": issue["end"],
-                }
-            )
-        self.report = {"id": token_hex(8), "revision": revision, "texts": texts, "issues": issues}
-        return {
-            "report_id": self.report["id"],
-            "issues": [{k: v for k, v in i.items() if not k.startswith("_")} for i in issues],
-            "providers": result.providers,
-            "reason": " ".join(filter(None, [result.reason, *notes])) or None,
-            "truncated": result.truncated,
-        }
-
-    def corrections(self, doc, report_id, fixes):
-        """Native operations for the chosen suggestions, and how many of them they carry out."""
-        report = self.report
-        if not report or report["id"] != report_id or report["revision"] != doc.revision:
-            raise Conflict("The deck has changed since it was checked. Check it again.")
-        by_id = {i["id"]: i for i in report["issues"]}
-        wanted = {}
-        for fix in fixes:
-            issue = by_id.get(fix.get("id"))
-            if not issue or fix.get("replacement") not in issue["suggestions"]:
-                raise BadRequest("That correction is not one the check offered.")
-            if not issue["locked"]:
-                wanted.setdefault(issue["_block"], []).append((issue["_start"], issue["_end"], fix["replacement"]))
-        count, operations, notes, payloads = 0, [], {}, {}
-        for block, edits in wanted.items():
-            item = report["texts"][block]
-            line, limit, kept = item["text"], len(item["text"]), []
-            for start, end, replacement in sorted(edits, reverse=True):
-                if end <= limit:  # two findings on the same letters: the later one stands
-                    line, limit, count = line[:start] + replacement + line[end:], start, count + 1
-                    kept.append((start, end, replacement))
-            slide_id = item["slide_id"]
-            if item["where"] == "title":
-                operations.append({"op": "update_slide", "slide_id": slide_id, "updates": {"title": line}})
-            elif item["where"] == "text":
-                element = item["element_id"]
-                if element not in payloads:
-                    elements = doc.slide_details(slide_id)["elements"]
-                    payloads[element] = next(e for e in elements if e["id"] == element)["payload"]
-                paragraph = payloads[element]["paragraphs"][item["line"]]
-                for start, end, replacement in kept:  # last first, so earlier positions still hold
-                    paragraph["runs"] = _splice(paragraph["runs"], start, end, replacement)
+            if checker is None:
+                if language != "en":
+                    raise DependencyMissing("Dutch proofreading needs SLAI Writer in applications/slai_writer.")
+                raw, providers, reasons, truncated, skipped = self._english(blocks, ignore)
             else:
-                entries = notes.setdefault(slide_id, doc.slide_details(slide_id, include_elements=False)["notes"])
-                entry = entries[item["entry"]]
-                parts = (entry if isinstance(entry, str) else entry["text"]).split("\n")
-                parts[item["line"]] = line
-                text = "\n".join(parts)
-                entries[item["entry"]] = text if isinstance(entry, str) else {**entry, "text": text}
-        operations += [
-            {"op": "update_element", "element_id": element, "updates": {"payload": payload}}
-            for element, payload in payloads.items()
-        ]
-        operations += [
-            {"op": "update_slide", "slide_id": slide_id, "updates": {"notes": entries}}
-            for slide_id, entries in notes.items()
-        ]
-        return operations, count
+                reasons = []
+                if language == "en":
+                    try:
+                        self.hub.require("spelling")
+                    except DependencyMissing as exc:
+                        reasons.append(f"{exc.message}.")
+                with self.hub.timed("SLAI Writer", "proofread") as call:
+                    result = checker.check(blocks, language=language, kinds=("spelling", "grammar"), known_words=ignore)
+                    call["ok"] = getattr(result, "available", True)
+                raw, providers, truncated = result.issues, result.providers, result.truncated
+                skipped = getattr(result, "skipped", [])
+                if result.reason:
+                    reasons.append(result.reason)
+
+        issues, seen = [], set()
+        ignored = {word.casefold() for word in ignore}
+        for issue in raw:
+            if issue["text"].casefold() in ignored:
+                continue
+            block = int(issue["block"])
+            if not 0 <= block < len(texts):
+                raise BadRequest("The language provider returned an unknown text block.")
+            item = texts[block]
+            text, start, end = item["text"], issue["start"], issue["end"]
+            if not (0 <= start < end <= len(text) and text[start:end] == issue["text"]):
+                raise BadRequest("The language provider returned a correction outside its source text.")
+            options = list(dict.fromkeys(s for s in issue["suggestions"] if isinstance(s, str) and s != issue["text"]))
+            key = (block, start, end, tuple(options))
+            if key in seen:
+                continue
+            seen.add(key)
+            issues.append({
+                **location(item), "id": str(len(issues)), "word": issue["text"], "message": issue["message"],
+                "offset": item.get("offset", 0) + len(text[:start].encode("utf-16-le")) // 2,
+                "suggestions": options, "context": [text[max(0, start - 32):start], text[end:end + 32]],
+                "category": issue["category"], "_block": block, "_start": start, "_end": end,
+            })
+        report_id = token_hex(16)
+        if proposal is not None:
+            proposal.update(id=report_id, revision=revision, texts=texts, issues=issues, language=language,
+                            providers=providers)
+        return {
+            "report_id": report_id, "total": len(texts),
+            "issues": [{k: v for k, v in i.items() if not k.startswith("_")} for i in issues],
+            "providers": providers, "reason": " ".join(reasons) or None, "truncated": truncated,
+            "direct": checker is None,
+            "skipped": [{**location(texts[int(i["block"])]), "message": i["reason"]} for i in skipped[:MAX_FINDINGS]],
+            "skipped_count": len(skipped),
+        }
 
     # ------------------------------------------------------------------------------------------ Privacy Agent
     def privacy(self, texts):
-        payload = {f"k{i}": item["text"] for i, item in enumerate(texts)}
+        """Respect DataID's collection and result limits. Never echo excerpts of private text."""
+        findings, seen, scanned, limited = [], set(), 0, False
         with self.lock:
-            agent = self.hub.require("privacy")
-            with self.hub.timed("Privacy Agent", "identify_entities"):
-                result = agent.data_id.identify_entities(payload)
-        rows = [
-            (e["path"], KINDS.get(e["entity_type"], e["entity_type"].replace("_", " ").capitalize()), e.get("preview"), e.get("severity"))
-            for e in result["detected_entities"]
-        ] + [
-            # The agent's own preview of these quotes the line in full, so it is not passed on.
-            (a["path"], f"Mentions {a['attribute'].replace('_', ' ')} details", None, None)
-            for a in result["sensitive_attributes"]
-        ]
-        findings, seen = [], set()
-        for path, label, preview, severity in rows:
-            match = re.search(r"k(\d+)", path)
-            if not match or (path, label) in seen:
-                continue
-            seen.add((path, label))
-            item = texts[int(match.group(1))]
-            findings.append(
-                {
-                    "slide_id": item["slide_id"],
-                    "slide_number": item["slide_number"],
-                    "where": WHERE[item["where"]],
-                    "element_id": item["element_id"],
-                    "kind": label,
-                    "preview": preview,
-                    "severity": severity,
-                }
-            )
+            detector = self.hub.require("privacy").data_id
+            batch = min(128, getattr(detector, "max_collection_items", 128))
+            if batch < 1:
+                raise BadRequest("The Privacy Agent cannot scan any entries with its current limits.")
+            for offset in range(0, len(texts), batch):
+                payload = {f"k{i}": texts[i]["text"] for i in range(offset, min(offset + batch, len(texts)))}
+                with self.hub.timed("Privacy Agent", "identify_entities") as call:
+                    result = detector.identify_entities(payload)
+                    entities, tags = result["detected_entities"], result["sensitive_attributes"]
+                    count = result.get("scanned_nodes", 0)
+                    if type(count) is not int or count < 0 or count > len(payload):
+                        raise BadRequest("The Privacy Agent returned an invalid scan count.")
+                    scanned += count
+                    if (count < len(payload) or len(entities) >= getattr(detector, "max_matches", float("inf"))
+                            or len(tags) >= getattr(detector, "max_attribute_tags", float("inf"))):
+                        limited = True
+                    call["ok"] = count == len(payload)
+                    for group, records in (("entity_type", entities), ("attribute", tags)):
+                        for row in records:
+                            match = re.fullmatch(r"(?:root\.)?(k\d+)", row["path"])
+                            if not match or match[1] not in payload:
+                                raise BadRequest("The Privacy Agent returned an unknown text location.")
+                            index, code = int(match[1][1:]), row[group]
+                            key = (index, group, code)
+                            if key in seen:
+                                continue
+                            if len(findings) >= MAX_FINDINGS:
+                                limited = True
+                                continue
+                            seen.add(key)
+                            label = KINDS.get(code, code.replace("_", " ").capitalize())
+                            if group == "attribute":
+                                label = f"Mentions {code.replace('_', ' ')} details"
+                            findings.append({**location(texts[index]), "kind": label, "preview": None,
+                                             "severity": row.get("severity")})
         findings.sort(key=lambda f: f["slide_number"])
-        return {"findings": findings, "scanned": len(texts)}
+        return {"findings": findings, "scanned": scanned, "total": len(texts), "truncated": limited}
 
     # --------------------------------------------------------------------------------------- Provenance Agent
     def _ledger(self):
@@ -372,15 +343,17 @@ class Assistant:
             with self.lock:
                 agent, ledger = self._ledger()
                 with self.hub.timed("Provenance Agent", "record_audit_event"):
-                    agent.record_audit_event(
+                    outcome = agent.record_audit_event(
                         ledger,
                         event_id=token_hex(16),
                         kind=kind,
-                        actor={"id": agent_id, "type": "ai"},
+                        actor={"id": agent_id, "type": "system" if agent_id == "slai.writer" else "ai"},
                         subject={"deck": document_id},
                         revision={"before": before, "after": after},
                         payload=payload,
                     )
+            if isinstance(outcome, dict) and outcome.get("mirrored") is False:
+                return {"recorded": True, "mirrored": False, "reason": "The provenance store could not mirror this entry."}
             return {"recorded": True}
         except Exception as exc:  # noqa: BLE001 - the reason is shown to the person
             return {"recorded": False, "reason": getattr(exc, "message", None) or str(exc)}
@@ -388,13 +361,17 @@ class Assistant:
     def history(self, document_id):
         with self.lock:
             agent, ledger = self._ledger()
-            with self.hub.timed("Provenance Agent", "verify_audit"):
+            with self.hub.timed("Provenance Agent", "verify_audit") as call:
                 verdict = agent.verify_audit(ledger)
-            records = [r for r in ledger.records() if r.get("subject", {}).get("deck") == document_id]
+                if not verdict.get("ok"):
+                    call["ok"] = False
+                    return {"intact": False, "records": []}
+                records = [r for r in ledger.records() if r.get("subject", {}).get("deck") == document_id]
         return {
-            "intact": bool(verdict.get("ok")),
+            "intact": True,
             "records": [
-                {"at": r["ts"], "kind": r["kind"], "agent": r["actor"]["id"], "detail": r["payload"]}
+                {"at": r["ts"], "kind": r["kind"], "agent": r["actor"]["id"],
+                 "revision": r.get("revision"), "detail": r["payload"]}
                 for r in reversed(records[-50:])
             ],
         }
