@@ -269,7 +269,7 @@ export function timeline(editor, finish, stopFX, lines, handles) {
             const tick = (now) => {
                 if (token !== seq)
                     return;
-                const t = Math.min(from + (now - begin) / 1000, data.duration);
+                const t = Math.max(0, Math.min(from + (now - begin) / 1000, data.duration));
                 const i = Math.min(data.frames.length - 1, Math.floor(t / data.step + 1e-8));
                 if (i !== last) {
                     position(t);

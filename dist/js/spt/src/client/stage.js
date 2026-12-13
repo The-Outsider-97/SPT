@@ -494,12 +494,14 @@ export function stage(editor, options) {
         const clip = editor.model.clipboard, slide = editor.model.slide;
         const arrange = (mode) => void editor.edit([{ op: "arrange_elements", slide_id: slide.id, element_ids: [...editor.selection], mode }]);
         const at = e.clientX || e.clientY ? { x: e.clientX, y: e.clientY } : undefined;
+        const where = point(e); // on the slide, for a new text box
         openMenu(surface, [
             { label: "Cut", icon: "cut", disabled: none || locked, run: () => void copies.copyObjects(true) },
             { label: "Copy", icon: "copy", disabled: none, run: () => void copies.copyObjects() },
             { label: clip?.kind === "slide" ? "Paste slide after" : "Paste", icon: "paste", disabled: !clip, run: () => void copies.paste() },
             { label: "Duplicate", icon: "duplicate", disabled: none, run: () => void copies.duplicateObjects() },
             "separator",
+            { label: "Text box", icon: "edit", run: () => void editor.addTextBox({ x: where.x, y: where.y }) },
             { label: "Select all", icon: "grid", disabled: !slide.elements.length, run: () => { editor.select(slide.object_ids); editor.paintSelection(); } },
             ...(objects.length === 1 && ["text", "shape"].includes(objects[0].kind) ? [{ label: "Edit text", icon: "edit", disabled: locked, run: options.editText }] : []),
             ...(objects.length === 1 && objects[0].kind === "image" ? [{ label: "Crop picture", icon: "edit", disabled: locked, run: options.cropPicture }] : []),

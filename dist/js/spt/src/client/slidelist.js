@@ -66,6 +66,7 @@ export function slideList(editor, list, copies) {
             { label: "Copy its contents", icon: "copy", run: () => void copies.copyContents(slide.id) },
             { label: clip?.kind === "elements" ? `Paste ${clip.label} here` : "Paste after", icon: "paste", disabled: !clip, run: () => void copies.paste(slide.id) },
             "separator",
+            { label: "Text box", icon: "edit", run: () => void editor.addTextBox(undefined, slide.id) },
             { label: "Duplicate", icon: "duplicate", run: () => void duplicate(slide) },
             { label: "Rename…", icon: "edit", run: () => void rename(slide) },
             { label: slide.hidden ? "Show in slide show" : "Hide", icon: "eye", run: () => void hide(slide) },

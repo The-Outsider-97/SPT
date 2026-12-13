@@ -226,7 +226,7 @@ export async function openMorph(editor, view = "object", track) {
             const start = performance.now();
             let previous = -1;
             const tick = (now) => {
-                const u = Math.min(1, (now - start) / (1000 * Number(duration.value)));
+                const u = Math.max(0, Math.min(1, (now - start) / (1000 * Number(duration.value))));
                 const index = Math.round(u * (frames.length - 1));
                 if (index !== previous) {
                     scrub.value = String(u * 100);
@@ -404,7 +404,7 @@ export async function openMorph(editor, view = "object", track) {
         showGuides();
         const token = seq;
         window.setTimeout(() => { if (dialog.open && token === seq)
-            void trial(cross && guide.hidden); }, 160);
+            void trial(cross && guide.hidden === true); }, 160);
     };
     scrub.oninput = () => { stop(); seek(); };
     const picks = h("div", { class: "morph-panes" }, ...[source, dest].map((el, i) => h("div", {}, cross && field(i ? "Destination slide" : "Source slide", i ? destPage : sourcePage), field(i ? "Destination object" : "Source object", el), panes[i])));

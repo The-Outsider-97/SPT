@@ -77,7 +77,7 @@ function run(outgoing, route) {
     routeStart = route && moving ? began : 0;
     let last = -1, painted = 0;
     const tick = (now) => {
-        const seconds = (now - began) / 1000, index = reduce ? segment.frames.length - 1 : Math.floor(seconds / step);
+        const seconds = Math.max(0, (now - began) / 1000), index = reduce ? segment.frames.length - 1 : Math.floor(seconds / step);
         if (index !== last || seconds < moving) {
             if (seconds < moving && read && route) {
                 const sample = Math.max(0, Math.round(seconds / moving * (route.length - 1)));
