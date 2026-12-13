@@ -1,7 +1,7 @@
 /** What the editor's modules share: the shape of the server's state and the handful of actions they all use. */
 import type { createClient } from "./kit.js";
 import type { Scene } from "./scene.js";
-import type { Margins } from "./snap.js";
+import type { Margins, Guide, Snapping } from "./snap.js";
 
 export interface Sound { asset_id: string; volume: number }
 export interface Music extends Sound { loop: boolean }
@@ -35,15 +35,18 @@ export interface Slide extends SlideRef {
   elements: Item[]; object_ids: string[]; timeline: { tracks: Track[] };
 }
 export interface State {
+  guides: Guide[]; tab: import("./tabs.js").Tab;
   generation: string; revision: number; title: string; slides: SlideRef[]; history: { undo: boolean; redo: boolean };
   music: Music | null; sounds: Record<string, string>; margins: Margins | null;
-  slide: Slide; scene: Scene; clipboard?: { kind: "slide" | "elements"; label: string } | null;
+  slide: Slide; scene: Scene; clipboard?: { kind: "slide" | "slides" | "elements"; label: string } | null;
   selected_object?: string; selected_objects?: string[];
 }
 export type Op = Record<string, unknown>;
 
 export interface Editor {
   readonly model: State;
+  readonly snapping: Snapping;
+  asset(path:string):string;
   api: ReturnType<typeof createClient>;
   surface: SVGSVGElement;
   selection: Set<string>;

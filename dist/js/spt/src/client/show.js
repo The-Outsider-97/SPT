@@ -1,9 +1,22 @@
 /** The presenter console and the audience window. Both poll the show that the local process is running. */
 import { ApiError, applyAppearance, createClient, normaliseAppearance, s } from "./kit.js";
-import { draw, notesOf } from "./scene.js";
+import { draw, notesOf, setAssetSource } from "./scene.js";
 import { transitionFrame } from "./transitions.js";
 const $ = (id) => document.getElementById(id);
-const api = createClient({ slug: "spt" });
+const queryParams = new URLSearchParams(location.search);
+const sid = queryParams.get("sid") || sessionStorage.getItem("spt-show");
+const base = sid && /^[a-f0-9]{24}$/.test(sid) ? "/api/docs/" + sid : "/api";
+const api = createClient({ slug: "spt", base });
+setAssetSource(id => base + "/images/" + id);
+const link = document.querySelector('a[target="spt-audience"]');
+if (sid) {
+    link.href = "/present.html?audience=1&sid=" + encodeURIComponent(sid);
+    link.target = "spt-audience-" + sid;
+}
+const exit = () => { if (queryParams.has("window"))
+    window.close();
+else
+    location.replace("/"); };
 const audience = new URLSearchParams(location.search).has("audience");
 document.body.classList.toggle("audience", audience);
 $("console").hidden = audience;
@@ -15,7 +28,7 @@ let timer;
 let epoch = 0;
 let acting = false;
 /* Sound plays in the audience window when one is open, so it is not heard twice. */
-const channel = new BroadcastChannel("spt-show");
+const channel = new BroadcastChannel("spt-show-" + sid);
 const heard = new Set();
 let audienceSeen = 0;
 let muted = false;
@@ -52,7 +65,7 @@ function hear(frame) {
         heard.add(cue.key);
         if (silent || frame.paused || cue.age > 1.5)
             continue;
-        const player = new Audio("/api/media/" + cue.asset_id);
+        const player = new Audio(base + "/media/" + cue.asset_id);
         player.volume = cue.volume;
         effects.push(player);
         startPlaying(player);
@@ -66,7 +79,7 @@ function hear(frame) {
     if (!wanted)
         return;
     if (!music) {
-        music = new Audio("/api/media/" + wanted.asset_id);
+        music = new Audio(base + "/media/" + wanted.asset_id);
         musicId = wanted.asset_id;
     }
     music.loop = wanted.loop;
@@ -85,7 +98,7 @@ function paint(frame) {
         screen.replaceChildren();
         $("endMessage").textContent = "Waiting for a presentation";
         if (!audience)
-            location.replace("/");
+            exit();
         return;
     }
     hear(frame);
@@ -157,7 +170,7 @@ async function control(action, target) {
     try {
         const result = await api.post("/show/control", { show_id: state.show_id, sequence: state.sequence, action, target, view });
         if (!audience && action === "stop") {
-            location.replace("/");
+            exit();
             return;
         }
         paint(result);

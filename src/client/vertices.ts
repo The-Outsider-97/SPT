@@ -2,20 +2,15 @@
 import { s } from "./kit.js";
 import { localPoint, pixel, takeOver } from "./mode.js";
 import { outlinePath, place, type Command, type Geometry, type Vertex } from "./scene.js";
-import { REACH, type Line } from "./snap.js";
+
 import type { Editor, Item } from "./types.js";
 
-export function outlineOf(item: Item): Geometry | undefined {
-  if (item.payload.geometry) return item.payload.geometry;
-  if (item.kind==="sdrw") return item.payload.view?.outline;
-  if (item.kind!=="shape" || item.payload.shape==="ellipse") return;
-  const pts = item.payload.shape==="triangle" ? [[.5,0],[1,1],[0,1]] : [[0,0],[1,0],[1,1],[0,1]];
-  return {closed:true,vertices:pts.map(([x,y],i)=>({id:String(i),x,y}))};
-}
+export { outlineOf } from "./scene.js";
+import { outlineOf } from "./scene.js";
 const $ = (id:string) => document.getElementById(id) as HTMLInputElement;
 const round = (n:number)=>Number(n.toFixed(5));
 type Pair = ["x","y"] | ["cx","cy"] | ["dx","dy"];
-export function vertices(editor:Editor, current:()=>Command|undefined, lines:()=>Line[],
+export function vertices(editor:Editor, current:()=>Command|undefined,
                          record:()=>boolean, write:(g:Geometry)=>void) {
   const {surface}=editor;
   let id="", g:Geometry, layer:SVGGElement, selected=new Set<number>([0]);
@@ -103,14 +98,8 @@ export function vertices(editor:Editor, current:()=>Command|undefined, lines:()=
     },
     move(e) {
       if (!drag) return;
-      const b=current()!.bounds, p=localPoint(surface,e), reach=pixel(surface)*REACH;
-      if (!e.altKey) {
-        if ($("snap").checked) {
-          const grid=Number($("gridStep").value)||8;
-          p.x=Math.round(p.x/grid)*grid;p.y=Math.round(p.y/grid)*grid;
-        }
-        for (const line of lines()) if (Math.abs(p[line.axis]-line.at)<reach) p[line.axis]=line.at;
-      }
+      const b=current()!.bounds;
+      const p=editor.snapping.point(localPoint(surface,e),e.altKey,[id]);
       const at=new DOMPoint(p.x,p.y).matrixTransform(surface.getScreenCTM()!).matrixTransform(layer.getScreenCTM()!.inverse());
       const dx=(at.x-drag.start.x)/b.width, dy=(at.y-drag.start.y)/b.height;
       const [x,y]=drag.pair;

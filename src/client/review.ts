@@ -175,11 +175,12 @@ export function reviews(editor: Editor, panel: Panel) {
 
   async function run(mode: Mode, previous?: Target): Promise<void> {
     if (applying) return;
+    const origin=editor.model.generation, api=editor.api;
     cancel();
     panel.start();
     const mine = turn;
     await editor.edit();
-    if (mine !== turn) return;
+    if (mine !== turn || origin!==editor.model.generation) return;
     const target = previous || {
       scope: scope.value, slide: editor.model.slide.id, element_ids: [...editor.selection], language: language.value,
     };
@@ -208,12 +209,12 @@ export function reviews(editor: Editor, panel: Panel) {
       const body = { ...version, scope: target.scope, slide: target.slide, element_ids: target.element_ids };
       try {
         if (key === "proofread") {
-          const report = await editor.api.post<Report>("/assistant/proofread", { ...body, language: target.language, ignore: [...words] });
+          const report = await api.post<Report>("/assistant/proofread", { ...body, language: target.language, ignore: [...words] });
           if (mine !== turn) return;
           section.open = checks.length === 1 || !!(report.issues.length || report.skipped_count || report.reason || report.truncated);
           if (report.truncated || report.skipped_count || report.reason) failures++;
           suggestions(editor, result, report, words, rerun, async fixes => {
-            if (mine !== turn || applying) return;
+            if (mine !== turn || applying || editor.model.generation!==origin) return;
             applying = true;
             section.inert = true;
             again.hidden = true;
@@ -230,7 +231,7 @@ export function reviews(editor: Editor, panel: Panel) {
             changed();
           });
         } else {
-          const report = await editor.api.post<Checks>("/assistant/" + key, body);
+          const report = await api.post<Checks>("/assistant/" + key, body);
           if (mine !== turn) return;
           if (report.truncated) failures++;
           summary.textContent = names[key] + " · " + report.findings.length + (report.truncated ? "+" : "");

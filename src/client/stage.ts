@@ -4,13 +4,11 @@ import type { Clipboard } from "./clipboard.js";
 import { openMenu, s } from "./kit.js";
 import { localPoint, pixel } from "./mode.js";
 import { resizeNode, type Bounds, type Command, type Crop } from "./scene.js";
-import { REACH, clearHits, hits, outline, pull, shifted, showHits, union, type Line } from "./snap.js";
+import { atPoint, outline, union, type Axis } from "./snap.js";
 import type { Editor, Item } from "./types.js";
 
 export interface StageOptions {
   copies: Clipboard;
-  snap(): boolean;
-  gridStep(): number;
   addEffectTo(): void;
   editText(): void;
   activeScene(): Editor["model"]["scene"];
@@ -20,14 +18,13 @@ export interface StageOptions {
   overlay(): boolean;
   cropPicture(): void;
   editPath(): void;
-  /** The lines to snap to; none when snapping to lines is off. */
-  lines(): Line[];
+  addGuide(axis:Axis, at:number): void;
   /** Take the pointer for a margin line under it. */
   grabLine(e: PointerEvent): boolean;
   grouping: { can(): boolean; canUndo(): boolean; group(): void; ungroup(): void };
 }
 type Box = Item["bounds"];
-interface Move { kind: "move"; pointer: number; start: DOMPoint; id: string; ids: string[]; nodes: [Element, string | null][]; dx: number; dy: number; free: boolean; started: boolean; again: boolean }
+interface Move { kind: "move"; pointer: number; start: DOMPoint; id: string; ids: string[]; nodes: [Element, string | null][]; dx: number; dy: number; free: boolean; resolved?: {dx:number;dy:number}; started: boolean; again: boolean }
 interface Resize {
   kind: "resize"; pointer: number; start: DOMPoint; id: string; hx: number; hy: number; box: Box; next: Box;
   command: Command; node: SVGGElement; image: boolean; ratio: number;
@@ -65,7 +62,7 @@ export function stage(editor: Editor, options: StageOptions) {
     const group = itemOf(id)?.group;
     return group ? editor.model.slide.elements.filter((o) => o.group === group).map((o) => o.id) : [id];
   }
-  const shows = (found: Bounds) => showHits(surface, hits(found, options.lines()), editor.model.scene.canvas);
+
 
   /** A picture is resized in its own proportions; its frame then matches it exactly. */
   function ratioOf(command: Command): number {
@@ -73,7 +70,7 @@ export function stage(editor: Editor, options: StageOptions) {
     if (asset && !natural.has(asset)) {
       const probe = new Image();
       probe.onload = () => { if (probe.naturalHeight) natural.set(asset, probe.naturalWidth / probe.naturalHeight); };
-      probe.src = "/api/images/" + asset;
+      probe.src = editor.asset("/images/" + asset);
     }
     const crop = command.payload.crop as Crop | undefined;
     const kept = crop ? (1 - crop.left - crop.right) / (1 - crop.top - crop.bottom) : 1;
@@ -166,28 +163,6 @@ export function stage(editor: Editor, options: StageOptions) {
     surface.append(layer);
   }
 
-  /** How far to move for a pointer travel of (x, y). A centre or margin line within reach wins; otherwise the grabbed
-   *  object lands on the grid. Alt (`free`) moves exactly as far as the pointer. */
-  function snapped(ids: string[], grabbed: string, x: number, y: number, free: boolean): { dx: number; dy: number } {
-    const base = commandOf(grabbed)?.bounds;
-    if (!free && base && (x || y)) {
-      const commands = ids.map(commandOf).filter((c): c is Command => Boolean(c));
-      const near = pull(shifted(union(commands.map((c) => outline(c))), x, y), options.lines(), REACH * pixel(surface));
-      const step = options.snap() ? options.gridStep() : 0;
-      x = near.dx !== undefined ? x + near.dx : step ? Math.round((base.x + x) / step) * step - base.x : x;
-      y = near.dy !== undefined ? y + near.dy : step ? Math.round((base.y + y) / step) * step - base.y : y;
-    }
-    return { dx: coord(x), dy: coord(y) };
-  }
-
-  /** Where a dragged edge should be instead, to sit on a line within reach: the new width or height, or undefined. */
-  function edgeOnLine(lines: Line[], axis: "x" | "y", side: number, origin: number, length: number, size: number): number | undefined {
-    if (!side) return undefined;
-    const moving = side > 0 ? origin + size : origin + length - size, reach = REACH * pixel(surface);
-    const near = lines.filter((l) => l.axis === axis && Math.abs(l.at - moving) <= reach).sort((a, b) => Math.abs(a.at - moving) - Math.abs(b.at - moving))[0];
-    return near ? size + side * (near.at - moving) : undefined;
-  }
-
   /** The new frame while a handle is held. Shift keeps or frees the proportions; Alt ignores the grid and the lines. */
   function stretched(r: Resize, p: DOMPoint, event: PointerEvent): Box {
     const t = r.command.transform, a = (t.rotation * Math.PI) / 180;
@@ -197,25 +172,21 @@ export function stage(editor: Editor, options: StageOptions) {
     let width = w + r.hx * dx, height = ht + r.hy * dy;
     const locked = r.image !== event.shiftKey;
     let byWidth = r.hy === 0 || (r.hx !== 0 && Math.abs(width / w - 1) >= Math.abs(height / ht - 1));
-    const grid = options.snap() && !event.altKey && !t.rotation && t.scale_x === 1 && t.scale_y === 1 ? options.gridStep() : 0;
-    if (grid) {
-      const round = (v: number) => Math.round(v / grid) * grid;
-      if (r.hx && (!locked || byWidth)) width = r.hx > 0 ? round(x + width) - x : x + w - round(x + w - width);
-      if (r.hy && (!locked || !byWidth)) height = r.hy > 0 ? round(y + height) - y : y + ht - round(y + ht - height);
+    const [ox,oy]=place(r.command,r.box,(r.hx+1)*w/2,(r.hy+1)*ht/2);
+    const [ax,ay]=place(r.command,r.box,(1-r.hx)*w/2,(1-r.hy)*ht/2);
+    const handle={x:ox+wx,y:oy+wy},anchor={x:ax,y:ay};
+    const axis=t.rotation||r.hx&&r.hy?undefined:r.hx?"x":"y";
+    const snap=editor.snapping.resolve({box:atPoint(handle),handle,anchor,axis,ids:[r.id],free:event.altKey,resize:!t.rotation});
+    const across=(snap.dx*Math.cos(a)+snap.dy*Math.sin(a))/t.scale_x;
+    const down=(-snap.dx*Math.sin(a)+snap.dy*Math.cos(a))/t.scale_y;
+    if(!locked || (r.hx && (t.rotation?byWidth:snap.hits.some(hit=>hit.axis==="x") &&
+      (!r.hy||!snap.hits.some(hit=>hit.axis==="y")||Math.abs(across)<=Math.abs(down))))){
+      width+=r.hx*across;
+      if(locked)byWidth=true;
     }
-    if (!event.altKey && !t.rotation && !t.skew_x && !t.skew_y && t.scale_x === 1 && t.scale_y === 1) {
-      const lines = options.lines();
-      const across = edgeOnLine(lines, "x", r.hx, x, w, width), down = edgeOnLine(lines, "y", r.hy, y, ht, height);
-      if (!locked) {
-        width = across ?? width;
-        height = down ?? height;
-      } else if (across !== undefined && (down === undefined || Math.abs(across - width) <= Math.abs(down - height))) {
-        width = across;
-        byWidth = true;
-      } else if (down !== undefined) {
-        height = down;
-        byWidth = false;
-      }
+    if(!locked||!byWidth||(!t.rotation && r.hy && !snap.hits.some(hit=>hit.axis==="x") && snap.hits.some(hit=>hit.axis==="y"))){
+      height+=r.hy*down;
+      if(locked)byWidth=false;
     }
     width = Math.max(SMALLEST, width);
     height = Math.max(SMALLEST, height);
@@ -252,16 +223,10 @@ export function stage(editor: Editor, options: StageOptions) {
     const { box, hx, hy } = g, anchor = anchorOf(g);
     const across = (box.width + hx * (p.x - g.start.x)) / box.width, down = (box.height + hy * (p.y - g.start.y)) / box.height;
     let factor = Math.abs(across - 1) >= Math.abs(down - 1) ? across : down;
-    if (!event.altKey) {
-      const reach = REACH * pixel(surface);
-      let closest = reach;
-      const wanted = factor;
-      for (const line of options.lines()) {
-        const [from, span] = line.axis === "x" ? [anchor.x, hx * box.width] : [anchor.y, hy * box.height];
-        const distance = Math.abs(from + span * wanted - line.at);
-        if (distance <= closest && span) [factor, closest] = [(line.at - from) / span, distance];
-      }
-    }
+    const handle={x:anchor.x+hx*box.width*factor,y:anchor.y+hy*box.height*factor};
+    const snap=editor.snapping.resolve({box:atPoint(handle),handle,anchor,resize:true,ids:g.parts.map(([c])=>c.id),free:event.altKey});
+    const hit=snap.hits.sort((a,b)=>a.score-b.score)[0];
+    if(hit) factor+=hit.axis==="x"?snap.dx/(hx*box.width):snap.dy/(hy*box.height);
     const smallest = Math.min(...g.parts.flatMap(([c]) => [c.bounds.width, c.bounds.height]));
     g.factor = Math.max(factor, Math.min(1, SMALLEST / smallest));
     const shown = g.parts.map(([command, node]) => {
@@ -271,7 +236,7 @@ export function stage(editor: Editor, options: StageOptions) {
     });
     const now = union(shown);
     handles(now);
-    shows(now);
+
   }
 
   function scaleOperations(g: Scale): Record<string, unknown>[] {
@@ -426,7 +391,7 @@ export function stage(editor: Editor, options: StageOptions) {
       drag.next = stretched(drag, p, e);
       resizeNode(drag.node, drag.command, drag.next);
       handles(drag.next);
-      shows(outline(drag.command, drag.next));
+
       return;
     }
     if (drag.kind === "scale") {
@@ -440,10 +405,11 @@ export function stage(editor: Editor, options: StageOptions) {
     if (!drag.started && Math.hypot(drag.dx, drag.dy) < 3 * pixel(surface)) return;
     drag.started = true;
     drag.free = e.altKey;
-    const move = snapped(drag.ids, drag.id, drag.dx, drag.dy, drag.free);
+    const move = editor.snapping.move(drag.ids,drag.dx,drag.dy,drag.free);
+    drag.resolved={dx:coord(move.dx),dy:coord(move.dy)};
     for (const [n, t] of drag.nodes) n.setAttribute("transform", `translate(${move.dx} ${move.dy}) ${t}`);
     layer?.setAttribute("transform", `translate(${move.dx} ${move.dy})`);
-    shows(shifted(union(drag.ids.map((i) => outline(commandOf(i)!))), move.dx, move.dy));
+
   });
   /** Pick what lies wholly inside the box; a group only if all of it does. */
   function enclose(box: Bounds, kept: string[]): void {
@@ -457,7 +423,7 @@ export function stage(editor: Editor, options: StageOptions) {
     if (!drag || drag.pointer !== e.pointerId) return;
     const done = drag;
     drag = null;
-    clearHits(surface);
+    editor.snapping.clear();
     const slide = editor.model.slide.id;
     if (done.kind === "marquee") {
       done.node?.remove();
@@ -488,7 +454,7 @@ export function stage(editor: Editor, options: StageOptions) {
       if (done.again) open(done.id);
       return;
     }
-    void editor.edit(() => [{ op: "arrange_elements", slide_id: slide, element_ids: done.ids, mode: "move", ...snapped(done.ids, done.id, done.dx, done.dy, done.free) }]).then(editor.paintSelection);
+    void editor.edit(() => [{ op: "arrange_elements", slide_id: slide, element_ids: done.ids, mode: "move", ...done.resolved }]).then(editor.paintSelection);
   });
   surface.addEventListener("pointercancel", () => { drag = null; endReadout(); editor.paintSelection(); });
   surface.addEventListener("contextmenu", (e) => {
@@ -512,6 +478,8 @@ export function stage(editor: Editor, options: StageOptions) {
       { label: clip?.kind === "slide" ? "Paste slide after" : "Paste", icon: "paste", disabled: !clip, run: () => void copies.paste() },
       { label: "Duplicate", icon: "duplicate", disabled: none, run: () => void copies.duplicateObjects() },
       "separator",
+      { label: "Horizontal guide here", run: () => options.addGuide("y",where.y) },
+      { label: "Vertical guide here", run: () => options.addGuide("x",where.x) },
       { label: "Text box", icon: "edit", run: () => void editor.addTextBox({ x: where.x, y: where.y }) },
       { label: "Select all", icon: "grid", disabled: !slide.elements.length, run: () => { editor.select(slide.object_ids); editor.paintSelection(); } },
       ...(objects.length === 1 && ["text", "shape"].includes(objects[0]!.kind) ? [{ label: "Edit text", icon: "edit", disabled: locked, run: options.editText }] : []),

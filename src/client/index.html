@@ -18,10 +18,10 @@
       <button id="undo" class="tbtn" type="button" data-glyph="undo" data-ico="undo" aria-label="Undo" title="Undo (Ctrl+Z)"></button>
       <button id="redo" class="tbtn" type="button" data-glyph="redo" data-ico="redo" aria-label="Redo" title="Redo (Ctrl+Y)"></button>
       <select id="slidePick" class="docsel" aria-label="Current slide"></select>
-      <span class="fileline">
-        <button id="rename" class="name" type="button" title="Rename the presentation" data-glyph="file" data-ico="file"><span id="deckHeading">SLAI Presentation</span><span class="ext">.spt</span></button>
-      </span>
-      <span class="grow"></span>
+      <div class="deck-strip" id="deckStrip">
+        <div id="deckTabs" role="tablist" aria-label="Open presentations"></div>
+        <button id="newDeck" type="button" class="tbtn" title="New presentation" aria-label="New presentation" data-glyph="plus"></button>
+      </div>
       <button class="btn small" id="share" type="button" title="Share or export a copy">Share</button>
       <button class="btn primary small" id="present" type="button" title="Present from the first slide (F5)">Present</button>
       <span id="themeSlot"></span>
@@ -134,6 +134,7 @@
         <div class="ribbon-group">
           <div class="ribbon-controls">
             <button class="rbtn" type="button" id="presentHere" data-glyph="play">From this slide</button>
+            <button type="button" class="rbtn" id="presentWindow" data-glyph="play">Present in window</button>
           </div>
           <span class="ribbon-label">Present (Shift+F5)</span>
         </div>
@@ -156,9 +157,28 @@
         </div>
         <div class="ribbon-group">
           <div class="ribbon-controls">
-            <label><input id="snapLines" type="checkbox" checked> Snap to centre and margins</label>
+            <label><input id="snapLines" type="checkbox" checked> Enable snapping</label>
+            <label><input id="snapGuides" type="checkbox" checked> Snap to guides</label>
+            <button type="button" class="btn small" id="snapOptions">Snap settings</button>
           </div>
-          <span class="ribbon-label">Snap lines</span>
+          <span class="ribbon-label">Alignment</span>
+        </div>
+        <div class="ribbon-group">
+          <div class="ribbon-controls">
+            <button type="button" class="btn small" id="addHorizontal" title="Add horizontal guide">＋ Horizontal</button>
+            <button type="button" class="btn small" id="addVertical" title="Add vertical guide">＋ Vertical</button>
+            <select id="guideScope" aria-label="New guide scope"><option value="deck">All slides</option><option value="slide">This slide</option></select>
+          </div>
+          <div class="ribbon-controls">
+            <label><input id="showGuides" type="checkbox" checked> Show guides</label>
+            <label><input id="lockGuides" type="checkbox"> Lock guides</label>
+            <button type="button" class="btn small" id="manageGuides">Manage guides</button>
+          </div>
+          <div class="ribbon-controls">
+            <button type="button" class="btn small" id="deleteGuide">Delete selected</button>
+            <button type="button" class="btn small" id="clearGuides">Clear guides</button>
+          </div>
+          <span class="ribbon-label">Custom guides</span>
         </div>
         <div class="ribbon-group">
           <div class="ribbon-controls">
@@ -466,7 +486,7 @@
       <output id="zoomValue" for="zoom">Fit</output>
     </footer>
   </div>
-  <input hidden type="file" id="fileOpen" accept=".spt">
+  <input hidden type="file" id="fileOpen" multiple accept=".spt">
   <script src="startup/loader.js" data-name="SPT" data-logo="/assets/spt.svg" data-fallback="/assets/spt.png" data-variant="branded" data-subtitle="SLAI Presentation"></script>
   <script type="module" src="/js/spt/src/client/main.js"></script>
 </body>

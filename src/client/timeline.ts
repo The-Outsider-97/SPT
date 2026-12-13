@@ -6,7 +6,7 @@ import { openMorph } from "./morph.js";
 import type { Editor, Key, Track, Op, Item } from "./types.js";
 import { outlineOf, vertices } from "./vertices.js";
 import { localPoint } from "./mode.js";
-import type { Line } from "./snap.js";
+
 
 const $ = (id:string)=>document.getElementById(id) as HTMLInputElement;
 const select = (id:string)=>document.getElementById(id) as HTMLSelectElement;
@@ -21,7 +21,7 @@ const defaults: Record<string,any>={font_family:"Arial",font_size:24,font_weight
 type Patch = Partial<Command>[];
 interface Preview {starts: Record<string,number>; duration:number; frame:Patch; frames:Patch[]; step:number}
 
-export function timeline(editor:Editor, finish:()=>void, stopFX:()=>void, lines:()=>Line[], handles:()=>void) {
+export function timeline(editor:Editor, finish:()=>void, stopFX:()=>void, handles:()=>void) {
   const panel=$("timeline"),prop=select("timeProp"),scrub=$("scrub"),key=$("timeKey"),record=$("timeRecord");
   let time=0, slide="", target="", displayed:Scene|undefined, raf=0, seq=0, starts:Record<string,number>={}, duration=0;
   let draft="";
@@ -39,7 +39,7 @@ export function timeline(editor:Editor, finish:()=>void, stopFX:()=>void, lines:
   const at=(t:Track,k:Key)=>start(t)+k.offset*(t.duration??1);
   const selected=(t?:Track)=>t?.keyframes?.find(k=>close(at(t,k),time));
   const msg=(text:string)=>{$("timeHint").textContent=text;};
-  const vertex=vertices(editor,command,lines,recording,(g:Geometry)=>{
+  const vertex=vertices(editor,command,recording,(g:Geometry)=>{
     const item=single()!;
     if (recording()) void apply({geometry:g});
     else void editor.edit([{op:"update_element",element_id:item.id,updates:{payload:{...item.payload,geometry:g}}}]);
@@ -385,5 +385,13 @@ export function timeline(editor:Editor, finish:()=>void, stopFX:()=>void, lines:
     $("curveCoords").value=values.join(",");curve();
   };
   graph.onpointercancel=graph.onpointerup=()=>{handle=-1;};
-  return {changed,hide,open,scene,capture,recording,paint:vertex.paint,stop,reset};
+  function view(){return {timeline:open(),time,timeZoom:n("timeZoom")};}
+  function restore(v:{timeline?:boolean;time?:number;timeZoom?:number}){
+    $("timeZoom").value=String(v.timeZoom||1);
+    $("timeWidth").style.width=(n("timeZoom")*100)+"%";
+    if(!v.timeline)return;
+    panel.hidden=false;previous="";slide="";changed();
+    if(v.time)void seek(v.time,true);
+  }
+  return {changed,hide,open,scene,capture,recording,paint:vertex.paint,stop,reset,view,restore};
 }

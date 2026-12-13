@@ -2,6 +2,94 @@
 
 12 December 2026 · [Authoring guide](AUTHORING.md) · [Example presentation](../examples/authoring-motion.spt) · [Companion SLAI pull request](https://github.com/The-Outsider-97/SLAI/pull/127)
 
+## Guides and multiple presentations
+
+13 December 2026 · [Workspace and layout instructions](AUTHORING.md#work-across-presentations) · [Native implementation](https://github.com/The-Outsider-97/SLAI/pull/129) · [Package specification](https://github.com/The-Outsider-97/SLAI/blob/afa19f33b81f048fc7061100b982e2d7fa6205d4/src/utils/presentation_formats/README.md#custom-guides-and-clipboard-transfers)
+
+### Starting point and reuse
+
+The editor at [SPT main 47857be](https://github.com/The-Outsider-97/SPT/commit/47857be056c31552a1eef490384239bf05c95f123c882a9e48a74c0465eb4df3) had a single presentation, four margins, grid and slide alignment, revision-bound proposals, native motion and morphs, and a SQLite recovery journal. Its text growth code already sent a measured-height amendment. The paired [SLAI-v.2.5 base b152d95](https://github.com/The-Outsider-97/SLAI/commit/b152d955bb33623b1c6a22c7534b3e2f7feba1db) lacked that argument and rejected `text_fit="grow"`. The [native companion afa19f3](https://github.com/The-Outsider-97/SLAI/commit/afa19f33b81f048fc7061100b982e2d7fa6205d4) restricts the amendment to height-only corrections on the expected undoable revision. Other changes still need normal edits.
+
+[Writer c295ac9](https://github.com/The-Outsider-97/slai_writer/tree/c295ac932c7bdef4d2267c9e85e073526cd40f8c) supplied the pattern of an ordered SessionManager registry, a selected session, a tab strip and per-document save handling. SPT adapts the patterns in Writer’s session.py, docbars.ts, docctx.ts and docsave.ts. The shared server, shell, local client, dialogs, menu, icons and settings remain in applications/tools. Each tab owns an SPTDocument, its lock, autosave writer, proposals and show. Tabs share the existing upload catalog, explicit clipboard and assistant services. A single mounted editor restores cached slide data and a small view record. There is no new runtime dependency on Writer.
+
+The editor scopes requests to `/api/docs/{sid}/`. The workspace endpoint manages activation, ordering, view data, reopening and batch closure. Mutations still check generation and revision. Reviews keep separate panels, selection scope and per-language ignore sets. Starting a share captures the original client, revision and slides. Presenter windows and audio channels carry the session ID. The legacy unscoped write route is for a single open session. This is a local, single-user application. Session routing prevents accidental crossover and does not provide separate user accounts or an authorization boundary between trusted local clients.
+
+One snap index per gesture keeps sorted axis and dimension targets, a sparse grid for transformed geometry and bounded searches for adjacent gaps. The resolver converts screen pixels to points, excludes the moving IDs, and ranks candidates using distance, type, deterministic tie-breaking and a hold range. Grid placement is a fallback. The same resolver drives object and group manipulation, motion, editable vertices, guide placement and compatible drops. The existing timeline decides whether an edit belongs in a keyframe. The native document stores guide values and references. Snap settings, selected tabs and scroll offsets stay local.
+
+### Reproduce the checks
+
+Use [the paired setup](AUTHORING.md#run-the-paired-application). The Windows checks used Python 3.12.10, TypeScript, Node Playwright and local Chrome. Make TypeScript available on PATH and Node Playwright resolvable by Node. Use a configured local SLAI agent environment for the live-agent command. The broader working checkout contained additional presentation regression tests and the optional Writer proofreader. Counts overlap.
+
+```powershell
+Push-Location applications/spt
+npm.cmd run typecheck
+npm.cmd run build
+Pop-Location
+tsc.cmd -p applications/tools/tsconfig.json
+python -X utf8 -c "from applications.tools.startup import client_changes; from pathlib import Path; s=Path('applications/spt');print(client_changes(s,s/'dist'))"
+python -X utf8 -m pytest -p no:cacheprovider -q tests/presentation_formats applications/tools/tests applications/spt/tests -rs
+python -X utf8 -m applications.spt.tests.browser
+python -X utf8 -m applications.spt.tests.browser --agents
+python -X utf8 -m applications.spt.tests.benchmark_workspace
+python -X utf8 -c "from tests.presentation_formats.test_spt_studio import test_http_open_replacement_stale_guard_and_failed_upload_preserve_deck as run; [run() for i in range(20)];print('20 cycles passed')"
+python -X utf8 -m pytest -p no:cacheprovider -q
+```
+
+| Check | Observed outcome |
+| --- | --- |
+| SPT and shared TypeScript, static build | Passed. The startup freshness check returned `[]` in both checkouts. npm warned about the environment’s http-proxy configuration. |
+| Paired checkout | 283 passed, 14 skipped in 10.75 s. Three Python Playwright tests were unavailable and eleven desktop cases require POSIX. |
+| Expanded working checkout | 385 passed, 17 skipped in 16.89 s. Four Python Playwright and two python-pptx cases lacked those optional packages. Eleven desktop cases require POSIX. Both pytest runs emitted the expected warning for a deliberately duplicated presentation.json. |
+| Native and session coverage | Includes 17 guide, format, clipboard and text-growth cases and 13 session cases. Checks include stale revisions, simultaneous opens and saves, protected histories, cancellation, stale agent proposals, mismatched destinations and external changes. |
+| Chrome workspace | Passed 25 snap assertions, physical drag and resize, guide management, preference changes, independent undo, timeline, selection and viewport restoration, multi-open, tab drop, keyboard, middle-click, reorder, Save As download, Save all, discard, reopen, delayed review, detached show isolation and restart. A 390 px viewport check verified page width. |
+| Chrome regression | Passed inline text, editing and undo, morph pairs, motion and Bézier handles, recorded vertex changes, multiple uploads, SDRW previews, recovery, both screens, reduced motion and offline HTML. |
+| Chrome with real SLAI agents | Passed scoped and privacy review, spelling correction, provenance recording, selective Reader import and undo. PyTorch emitted a pynvml deprecation warning. |
+| HTTP rejection on Windows | The earlier intermittent reset was reproduced. The shared server now reads a bounded, previously unread small POST before closing a rejected connection. The existing rejection and stale-edit regression passed 20 consecutive iterations. |
+| Repository-wide attempt | Collection stopped after two import errors in tests/test_splanner.py and tests/test_vqc_trainer.py. The SPlanner application module and train_vqc were unavailable. Pytest also warned about the TestGenerator initializer. No full-suite pass. |
+| Hosted checks | All 17 jobs on [SLAI #129](https://github.com/The-Outsider-97/SLAI/pull/129/checks) reported zero executed steps. Hosted verification remains outstanding. |
+
+The initial restart test exposed a SQLite reader holding a lock during session migration. The recovery cursor now closes before the layout and history IDs are transferred in one transaction. Repeated Chrome restarts then passed. A separate snap conflict check caught edge projection displacing an exact alignment. The resolver preserves exact matches and the test keeps that case.
+
+### Measurements
+
+One paired Windows run of the benchmark above at 1540 × 1000. These measurements describe the fixtures and this machine. Each scene uses rectangles, one third rotated by 30 degrees. After 200 warmup resolutions, each row covers 100 batches of 20 queries. Median and p95 refer to the average per query within each batch. They exclude SVG painting.
+
+| Objects | Build once | Median query | p95 query |
+| ---: | ---: | ---: | ---: |
+| 50 | 1.5 ms | 0.020 ms | 0.030 ms |
+| 250 | 3.1 ms | 0.085 ms | 0.100 ms |
+| 1,000 | 11.5 ms | 0.290 ms | 0.450 ms |
+
+- Chrome switched between two already visited tabs 24 times in a four-tab workspace. Median click to the next animation frame after activation was 17.4 ms, p95 20.7 ms. The interval included zero document fetches. This measures activation with small slides and excludes waiting for all images or previews to finish.
+- The Python process opened 12 independently deserialized archives, each with 24 slides and 168 objects assembled from the morph example. Traced Python allocations after collection were 12.05 MiB with a 12.22 MiB peak. This excludes browser memory, prebuilt archive bytes and native allocations. There were no embedded media in this fixture.
+- Across 240 server-only workspace switches with startup restoration disabled, median time was 0.0065 ms, p95 0.0067 ms. This measurement excludes HTTP and UI work.
+
+### Limits
+
+The session limit is 32 and the native guide limit is 2,048. Restored tabs use journaled snapshots. A process restart clears undo stacks, proposals, active shows and file permissions. Autosave cannot capture an uncommitted edit. An OS file handle chosen in the browser is for manual saves during that page session. A browser download can be acknowledged at launch only. Verify delivery if the browser blocks multiple downloads. The Windows reveal action was tested with an intercepted folder opener. The interactive OS save picker and alternate browsers were not exercised.
+
+The baseline estimate uses text metrics and paragraph counts for compatible horizontal text. Complex wrapping and font substitution can change the visible baseline. Straight segments use direct projection. Curves and ellipses use sampled geometry. The moving point set is capped at 128 anchors per object and the spacing search looks up to 128 nearby entries on each side. Highly detailed drawings or very dense layouts can miss matches. Full assistive-technology certification, long-running memory tests and production readiness remain unverified.
+
+### Changed files
+
+Paths are relative to the named repository. The generated JavaScript mirrors the maintained TypeScript. No files were removed.
+
+| Repository | Directory | Change | Files |
+| --- | --- | --- | --- |
+| SPT | `dist/js/spt/src/client/` | added | `tabs.js` |
+| SPT | `src/client/` | added | `tabs.ts` |
+| SPT | `tests/` | added | `benchmark_workspace.py`, `test_tabs.py`, `workspace.cjs` |
+| SPT | `./` | modified | `README.md`, `server.py`, `workspace.py` |
+| SPT | `dist/` | modified | `build.json`, `index.html`, `styles.css` |
+| SPT | `dist/js/spt/src/client/` | modified | `assistant.js`, `clipboard.js`, `crop.js`, `main.js`, `margins.js`, `path.js`, `recovery.js`, `review.js`, `scene.js`, `share.js`, `show.js`, `slidelist.js`, `snap.js`, `sound.js`, `stage.js`, `timeline.js`, `uploads.js`, `vertices.js` |
+| SPT | `docs/` | modified | `AUTHORING.md`, `VERIFICATION.md` |
+| SPT | `src/client/` | modified | `assistant.ts`, `clipboard.ts`, `crop.ts`, `index.html`, `main.ts`, `margins.ts`, `path.ts`, `recovery.ts`, `review.ts`, `scene.ts`, `share.ts`, `show.ts`, `slidelist.ts`, `snap.ts`, `sound.ts`, `stage.ts`, `styles.css`, `timeline.ts`, `types.ts`, `uploads.ts`, `vertices.ts` |
+| SPT | `tests/` | modified | `browser.cjs`, `test_workspace.py` |
+| SLAI | `tests/presentation_formats/` | added | `test_spt_guides.py` |
+| SLAI | `applications/tools/server/` | modified | `http.py` |
+| SLAI | `src/utils/presentation_formats/` | modified | `README.md`, `spt_clipboard.py`, `spt_container.py`, `spt_document.py`, `spt_elements.py`, `spt_margins.py`, `spt_operations.py`, `spt_validation.py` |
+| SLAI | `src/utils/presentation_formats/schemas/` | modified | `spt_1_0.json` |
+
 ## Object, glyph and slide morphs · 13 December 2026
 
 [Open the example](../examples/morph-studio.spt) · [Try the workflows](AUTHORING.md#morphing-objects-and-text) · [Companion SLAI #128](https://github.com/The-Outsider-97/SLAI/pull/128) · [Native format, algorithms and references](https://github.com/The-Outsider-97/SLAI/blob/17872162a2a8999455e47c1998c446e524432e38/src/utils/presentation_formats/README.md#object-morphs-and-slide-routes)

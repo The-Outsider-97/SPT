@@ -14,13 +14,13 @@ export function assistant(editor, parts) {
     let generation = "";
     /** Run one agent task, showing that it is working and then what it found or why it could not. */
     async function ask(working, task, done) {
-        const mine = ++turn;
+        const mine = ++turn, origin = editor.model.generation;
         review.cancel();
         parts.show();
         show(note(`${working} The first use of an agent can take a minute.`));
         try {
             await editor.edit();
-            if (mine !== turn)
+            if (mine !== turn || origin !== editor.model.generation)
                 return;
             const result = await task();
             if (mine !== turn)
@@ -32,12 +32,14 @@ export function assistant(editor, parts) {
             if (mine !== turn)
                 return;
             show(note(reasonOf(e), true));
-            editor.message("The agent could not finish", true);
+            if (origin === editor.model.generation)
+                editor.message("The agent could not finish", true);
         }
     }
     /* ------------------------------------------------------------------------------------------------- Reader Agent */
     function fromDocument() {
         parts.finishTools();
+        const origin = editor.model.generation, api = editor.api;
         const file = h("input", { type: "file", id: "documentFile", accept: ".docx,.pdf,.md,.txt,.html" });
         const status = h("p", { class: "muted", attrs: { role: "status" } });
         const dialog = openDialog({
@@ -50,7 +52,9 @@ export function assistant(editor, parts) {
                         status.textContent = "Reading the document. The first use can take a minute.";
                         try {
                             await editor.edit();
-                            return await editor.api.upload("/assistant/outline" + queryString({ name: picked.name, ...editor.version() }), picked);
+                            if (editor.model.generation !== origin)
+                                throw Error("Return to the original presentation.");
+                            return await api.upload("/assistant/outline" + queryString({ name: picked.name, ...editor.version() }), picked);
                         }
                         catch (e) {
                             status.textContent = "";
@@ -58,7 +62,7 @@ export function assistant(editor, parts) {
                         }
                     } }],
         });
-        void dialog.result.then((outline) => { if (outline)
+        void dialog.result.then((outline) => { if (outline && editor.model.generation === origin)
             choose(outline); });
     }
     function choose(outline) {
@@ -91,7 +95,10 @@ export function assistant(editor, parts) {
     }
     /** Send an accepted proposal through the edit queue; say so if it could not be written to the record. */
     async function apply(path, body, done) {
+        const origin = editor.model.generation;
         await editor.edit();
+        if (editor.model.generation !== origin)
+            return false;
         let ok = false;
         await editor.enqueue(async () => {
             const next = await editor.api.post(path, { ...editor.version(), slide: editor.model.slide.id, ...body });

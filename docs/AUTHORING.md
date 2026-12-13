@@ -2,20 +2,64 @@
 
 ## Run the paired application
 
-SPT shares the local server, rendering primitives and native storage implementation with SLAI. The required changes are in [SLAI #128](https://github.com/The-Outsider-97/SLAI/pull/128). This feature branch was tested with the companion at `17872162a2a8999455e47c1998c446e524432e38`.
+SPT shares the local server, rendering primitives and native storage implementation with SLAI. Use the native support in [SLAI #129](https://github.com/The-Outsider-97/SLAI/pull/129), tested at [afa19f3](https://github.com/The-Outsider-97/SLAI/commit/afa19f33b81f048fc7061100b982e2d7fa6205d4).
 
 To try the two branches without affecting an existing checkout, start in an empty directory. The SLAI branch includes its earlier editor. The following PowerShell commands retain that folder in the new checkout and put the separate SPT repository in its expected place.
 
 ```powershell
-git clone --branch codex/spt-native-morph --single-branch https://github.com/The-Outsider-97/SLAI.git SLAI-preview
+git clone --branch codex/spt-native-guides --single-branch https://github.com/The-Outsider-97/SLAI.git SLAI-preview
 Set-Location SLAI-preview
 Rename-Item -LiteralPath applications/spt -NewName spt_previous
-git clone --branch codex/spt-assistant-review --single-branch https://github.com/The-Outsider-97/SPT.git applications/spt
+git clone --branch codex/spt-guides-workspace --single-branch https://github.com/The-Outsider-97/SPT.git applications/spt
 python -m pip install fonttools matplotlib uharfbuzz
 python -m applications.spt applications/spt/examples/morph-studio.spt
 ```
 
 Use a working SLAI Python environment. Include `jsonschema` and `Pillow`. The built browser client is included. Node and TypeScript are needed only for development. Optional assistant features require their own dependencies. File-based recovery and drawing imports run locally.
+
+## Work across presentations
+
+**Menu → Open** accepts several `.spt` files at once. You can also drop files on the tab strip. Press **+** for a blank presentation. The editor supports up to 32 tabs. Opening an identical source again under the same name focuses its existing tab and preserves edits. For an independent copy, right-click the tab and choose **Duplicate presentation**. A copy starts with its own document identity and no write destination.
+
+| What you want to do | How to do it |
+| --- | --- |
+| Switch presentations | Select a tab. With a tab focused, use Left, Right, Home or End. Ctrl/Cmd+Tab, Shift+Ctrl/Cmd+Tab and Ctrl/Cmd+Page Up or Page Down also work when the browser forwards them. |
+| Organize the strip | Drag tabs to reorder them. Scroll over the strip for overflow. Right-click a tab for **Rename**, **Save As**, duplicate and close options. Use the context-menu key with keyboard focus. |
+| Save the active presentation | Press Ctrl/Cmd+S. Choose Ctrl/Cmd+Shift+S for **Save As**. Choose a file where the browser supports it, or download a copy. Use **Show in folder** for an available Windows launch file. |
+| Save every changed tab | Choose **Menu → Save all**. Review any red exclamation marks. A dot marks changes without a portable save. For browser downloads, allow multiple downloads and check that all requested files arrived. |
+| Close one or several | Middle-click, use the close button, press Delete on a focused tab or use the tab menu. Ctrl/Cmd+W works if the browser forwards it. A single dialog lists unsaved tabs. Choose **Save and close**, **Discard changes** or **Cancel**. Failed saves leave the tabs open. Closing the last tab opens a blank deck. |
+| Recover a closed presentation | Use **Menu → Reopen last closed** or Ctrl/Cmd+Shift+T if available. Reopening brings back a saved copy. Explicitly discarded work is removed from the selected tab’s recovery history. |
+| Present while editing another deck | Choose **Slide show → Present in window** and open its audience window from there. Switching editor tabs keeps that show on the original deck. Use **Esc** in the presenter or **End slide show** in the originating tab’s menu before closing the tab. |
+
+The browser may reserve shortcuts for its own windows. The menu and tab controls remain available. **Rename** updates the presentation title. Use **Save As** to choose a different file destination. **Download** exports a copy and keeps the existing destination.
+
+Each tab remembers its slide, selection, zoom, scroll position, timeline, edit history and review panel. Open the **Assistant** on one deck and run **Slide checks**. If you switch away, return to that tab for the results. Editing a deck can expire its proposals. Run the check again before applying changes. A full-window presentation or a page reload can clear in-memory browser handles, so choose a new destination if prompted.
+
+### Copy between tabs
+
+Use Ctrl/Cmd+C on the canvas, switch tabs and paste. Groups bring their members, styles, compatible effects and embedded pictures or native drawings. Right-click a slide thumbnail for a whole slide. Choose **Copy slides together** to take several slides in their existing order, including their internal links and morph pairs. Paste into the destination and undo once to remove the batch.
+
+Include both ends of a morph and all intended link targets in the selection. Links to other slides outside the copied set are removed when moving to another presentation. New copies get independent object IDs. Slide-specific guides travel with complete slides. The receiving presentation retains its own margins and deck-wide guides.
+
+### Restore the workspace
+
+Open **Menu → Autosave** and enable **Restore open presentations and views on startup**. This option starts off. Keep autosave enabled to recover recent edits. Reopen SPT with the same data directory. SPT restores the tab order, active presentation, last recorded views and valid recovery snapshots. It skips damaged records and warns if an older intact version was needed. Use **Menu → Recover presentation** to inspect other available versions.
+
+Restarts use a fresh session for each deck. Previous undo stacks, agent proposals, running shows, file handles and write permissions are session-only. If a launch file changed externally, check the separate recovered copy before saving. Save a recovered draft under a new name. The journal protects open tabs during retention cleanup and keeps up to ten additional session histories. Only committed revisions that reached a recovery checkpoint are recoverable.
+
+## Guides and snapping
+
+1. Open **View**. **Show margins** controls the four primary boundaries. Use the adjacent scope selector for custom guides and choose **All slides** or **This slide**.
+2. Select **Horizontal** or **Vertical**. The first line is centered. Right-click empty slide space to create a line at the pointer. To move it, drag a clear section of the line. The readout shows points from the top for horizontal lines and from the left for vertical lines.
+3. Shift-click lines to change the selection and drag them together. **Manage guides** lists guides across the presentation. Select rows to duplicate or delete multiple lines. Set exact positions, names, colors, scope and individual **Show**, **Snap** and **Lock** switches. Apply an unlock before repositioning a locked guide.
+4. **Show guides** temporarily hides all custom lines. **Lock guides** protects placement while working on objects. **Delete selected** removes unlocked selected lines. **Clear guides** asks before removing unlocked custom guides across the deck. It leaves the four margins intact.
+5. Turn on **Enable snapping**. Adjust **Snap to grid** and **Snap to guides** independently. Under **Snap settings**, choose margins, slide edges and centers, object edges and centers, vertices, midpoints, vector edges, text baselines, spacing, dimensions and visual feedback. Sensitivity defaults to six screen pixels and accepts 1–20. Hold **Alt** during a drag to bypass snapping.
+
+For example, place two equal rectangles on one row with a gap between them. Move a third just beyond the second. When the measured gap matches, the highlight shows the distance. Drag a resize handle near a matching width. These alignments assist the current gesture. You can still move or resize each shape independently afterward.
+
+Dashed custom guides are editor overlays. Temporary lines, highlighted edges, points and measurements disappear after release. Hidden lines do not attract objects. Locked, visible lines can still serve as targets. Motion points, curve handles, editable vertices, compatible keyframe edits and asset drops use the same snap preferences. In keyframe recording mode, inspect the playhead before editing. The recorded property changes at that time.
+
+Native files keep guide definitions and per-guide switches. The editor keeps general snap settings in local browser storage for its origin. A different browser or port may use defaults. Rendered slides, print, offline shows and audience views omit guide overlays. A reader without `custom-guides-v1` support will refuse a deck using that feature. To share an older-compatible copy, duplicate the deck, unlock and clear additional guides, then save the copy. Other features such as morphing can independently require newer support.
 
 ## Morphing objects and text
 
@@ -101,7 +145,8 @@ Autosave is on by default. Select the save indicator or **Menu > Autosave**. An 
 | Ordinary launch, New, Open or Recover | A local recovery copy protects committed revisions. The original source remains separate. |
 | Launch with a filename and `--autosave-file` | Allow SPT to update that file. A missing, redirected or externally changed file causes a save error. Use Save As to keep a separate copy. |
 | Ctrl/Cmd+S or **Save .spt** | Commit pending edits, record a manual checkpoint and save to the authorized file or start a download. |
-| **Save As** or **Download** | Export a separate copy. A browser download does not grant future write access to its destination. |
+| **Save As** | Choose a destination or start a download. This detaches the previous launch destination. A chosen browser file handle is used for subsequent manual saves in this page. |
+| **Download** | Export a copy without changing the destination. The browser does not grant future write access to a downloaded file. |
 
 The save indicator identifies the destination, last successful time, unsaved edits, disabled saving or a failure. The browser may still ask about leaving when only a recovery copy exists. The local database lives under SPT's application data directory. Use `--data-dir` to choose another local workspace. Protect this directory like the original decks. Its contents are not encrypted.
 

@@ -24,7 +24,7 @@ export function sounds(editor: Editor) {
   }
   function play(asset: string, volume: number): void {
     stop();
-    audio = new Audio("/api/media/" + asset);
+    audio = new Audio(editor.asset("/media/" + asset));
     audio.volume = volume;
     audio.onended = stop;
     void audio.play().catch(() => editor.message("This sound could not be played.", true));
@@ -68,7 +68,7 @@ export function sounds(editor: Editor) {
         choose((picked) => void attach("effect", picked, track.id));
       } else if (value !== "current") {
         void attach("effect", { builtin: value }, track.id);
-        const preview = new Audio("/api/sounds/" + value);
+        const preview = new Audio(editor.asset("/sounds/" + value));
         void preview.play().catch(() => {});
       }
     };
@@ -118,7 +118,7 @@ export function sounds(editor: Editor) {
         choose((picked) => void attach("transition", picked));
       } else if (value !== "current") {
         void attach("transition", { builtin: value });
-        void new Audio("/api/sounds/" + value).play().catch(() => {});
+        void new Audio(editor.asset("/sounds/" + value)).play().catch(() => {});
       }
     };
     $("slideSoundPlay").onclick = () => {
