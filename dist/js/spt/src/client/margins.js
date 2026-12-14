@@ -1,6 +1,6 @@
 /** Margin lines, as in SLAI Writer: dashed lines on the slide that can be dragged, with the distance shown beside them.
  *  They are kept in the presentation, apply to every slide, and never appear in a show or an export. */
-import { s, h, labelled, openDialog, confirmDialog } from "./kit.js";
+import { s, h, labelled, openDialog, confirmDialog, openMenu } from "./kit.js";
 import { localPoint, pixel } from "./mode.js";
 import { REACH, visibleGuides } from "./snap.js";
 const NAMES = { top: "Top margin", right: "Right margin", bottom: "Bottom margin", left: "Left margin" };
@@ -132,11 +132,16 @@ export function marginLines(editor) {
         }
     }
     function setUp() {
-        $("addHorizontal").onclick = () => add("y");
-        $("addVertical").onclick = () => add("x");
-        $("manageGuides").onclick = manage;
-        $("deleteGuide").onclick = () => void remove(false);
-        $("clearGuides").onclick = () => void remove(true);
+        // One Guides menu holds every guide command, so the group is a single row: [Guides ▾] [scope] [Show] [Lock].
+        $("guidesMenu").onclick = () => openMenu($("guidesMenu"), [
+            { label: "Add horizontal guide", icon: "plus", disabled: locked(), run: () => add("y") },
+            { label: "Add vertical guide", icon: "plus", disabled: locked(), run: () => add("x") },
+            "separator",
+            { label: "Manage guides…", icon: "list", run: manage },
+            "separator",
+            { label: "Delete selected guide", icon: "trash", disabled: locked() || !all().some(g => picked.has(g.id) && !g.locked), run: () => void remove(false) },
+            { label: "Clear guides…", icon: "trash", danger: true, disabled: locked() || !all().some(g => !g.locked), run: () => void remove(true) },
+        ], { label: "Guides" });
         $("showGuides").onchange = $("lockGuides").onchange = () => { picked.clear(); paintCustom(); };
         $("marginsOn").onchange = () => {
             const { width, height } = editor.model.scene.canvas, usual = Math.round(Math.min(width, height) / 15);
@@ -194,8 +199,6 @@ export function marginLines(editor) {
     }
     function paintCustom() {
         surface.querySelector(":scope > .custom-guides")?.remove();
-        $("deleteGuide").disabled = locked() || !all().some(g => picked.has(g.id) && !g.locked);
-        $("clearGuides").disabled = locked() || !all().some(g => !g.locked);
         if (!$("showGuides").checked)
             return;
         const layer = s("g", { class: "custom-guides", "attrs": { "aria-hidden": "true" } });

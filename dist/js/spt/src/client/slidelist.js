@@ -1,5 +1,6 @@
 import { h, openMenu, promptDialog } from "./kit.js";
 import { display } from "./scene.js";
+import { roleName } from "./templates.js";
 const MIME = "application/x-spt-slide";
 export function slideList(editor, list, copies) {
     const previews = new Map();
@@ -10,6 +11,37 @@ export function slideList(editor, list, copies) {
     const signature = () => editor.model.generation + "/" + editor.model.revision;
     const position = (id) => editor.model.slides.findIndex((s) => s.id === id);
     const slideOf = (id) => editor.model.slides[position(id)];
+    /** Slides picked with Ctrl/Cmd or Shift click, for actions on several slides (a layout, a template). */
+    const picked = new Set();
+    let anchor = "";
+    const picks = () => {
+        const ids = editor.model.slides.map((s) => s.id).filter((id) => picked.has(id));
+        return ids.length > 1 ? ids : [editor.model.slide.id];
+    };
+    function pick(id, event) {
+        if (!(event.ctrlKey || event.metaKey || event.shiftKey)) {
+            picked.clear();
+            anchor = id;
+            return false;
+        }
+        const order = editor.model.slides.map((s) => s.id);
+        if (event.shiftKey) {
+            const [a, b] = [order.indexOf(anchor || editor.model.slide.id), order.indexOf(id)].sort((x, y) => x - y);
+            picked.clear();
+            for (const slide of order.slice(a, b + 1))
+                picked.add(slide);
+        }
+        else {
+            if (!picked.size)
+                picked.add(editor.model.slide.id);
+            if (picked.has(id))
+                picked.delete(id);
+            else
+                picked.add(id);
+            anchor = id;
+        }
+        return true;
+    }
     async function load() {
         while (loading < 2 && queue.length) {
             const node = queue.shift();
@@ -164,9 +196,20 @@ export function slideList(editor, list, copies) {
         event.stopPropagation();
         void run();
     });
+    const tag = (slide) => {
+        const name = slide.role && !["content", "blank"].includes(slide.role) ? roleName(slide.role) : "";
+        return name ? h("span", { class: "role-tag", text: name, attrs: { title: "This slide's layout role" } }) : null;
+    };
+    function paintPicks() {
+        for (const li of list.querySelectorAll("li[data-slide]"))
+            li.classList.toggle("picked", picked.has(li.dataset["slide"]));
+    }
     function render(label) {
         observer?.disconnect();
         queue = [];
+        for (const id of [...picked])
+            if (position(id) < 0)
+                picked.delete(id);
         if (previewRevision !== signature()) {
             previews.clear();
             previewRevision = signature();
@@ -189,20 +232,27 @@ export function slideList(editor, list, copies) {
             const button = h("button", {
                 type: "button",
                 attrs: { "aria-current": slide.id === selected ? "true" : null, title: "Drag to reorder · right-click for more" },
-                on: { click: () => void editor.switchTo(slide.id) },
-            }, thumb, label(slide, i));
+                on: { click: (event) => {
+                        if (pick(slide.id, event)) {
+                            paintPicks();
+                            editor.templatesChanged?.();
+                        }
+                        else
+                            void editor.switchTo(slide.id);
+                    } },
+            }, thumb, label(slide, i), tag(slide));
             if (slide.id === selected)
                 display(thumb, editor.model.scene);
             else if (previews.has(slide.id))
                 display(thumb, previews.get(slide.id));
             else
                 observer.observe(thumb);
-            return h("li", { class: slide.hidden ? "skipped" : "", attrs: { draggable: "true", "data-slide": slide.id } }, button);
+            return h("li", { class: (slide.hidden ? "skipped" : "") + (picked.has(slide.id) ? " picked" : ""), attrs: { draggable: "true", "data-slide": slide.id } }, button);
         }));
         const current = list.querySelector('[aria-current="true"]');
         current?.scrollIntoView({ block: "nearest" });
         if (hadFocus)
             current?.focus({ preventScroll: true });
     }
-    return { render, shift };
+    return { render, shift, picks };
 }

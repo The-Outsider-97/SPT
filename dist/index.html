@@ -42,8 +42,7 @@
           <div class="ribbon-controls">
             <button class="rbtn" type="button" id="duplicateSlide" data-glyph="duplicate">Duplicate</button>
             <button class="rbtn" type="button" id="removeSlide" data-glyph="trash">Remove</button>
-            <button class="rbtn" type="button" id="earlier" data-glyph="chevron-up">Move up</button>
-            <button class="rbtn" type="button" id="later" data-glyph="chevron-down">Move down</button>
+            <button class="rbtn" type="button" id="moveMenu" data-glyph="chevron-up" aria-haspopup="menu" title="Move this slide earlier or later">Move ▾</button>
           </div>
           <span class="ribbon-label">Slide</span>
         </div>
@@ -59,11 +58,9 @@
           <div class="ribbon-controls">
             <button class="rbtn" type="button" id="copyObjects" data-glyph="copy">Copy</button>
             <button class="rbtn" type="button" id="paste" data-glyph="paste">Paste</button>
-            <button class="rbtn" type="button" id="front">Bring to front</button>
-            <button class="rbtn" type="button" id="back">Send to back</button>
             <button class="rbtn" type="button" id="deleteObject" data-glyph="trash">Delete</button>
-            <button class="rbtn" type="button" id="group" data-glyph="grid" title="Group the selected objects (Ctrl+G)">Group</button>
-            <button class="rbtn" type="button" id="ungroup" data-glyph="layout" title="Ungroup (Ctrl+Shift+G)">Ungroup</button>
+            <button class="rbtn" type="button" id="arrangeMenu" data-glyph="layout" aria-haspopup="menu" title="Bring to front or send to back">Order ▾</button>
+            <button class="rbtn" type="button" id="groupMenu" data-glyph="grid" aria-haspopup="menu" title="Group or ungroup the selected objects (Ctrl+G, Ctrl+Shift+G)">Group ▾</button>
           </div>
           <span class="ribbon-label">Selection</span>
         </div>
@@ -89,6 +86,14 @@
         <div class="ribbon-group">
           <div class="ribbon-controls"><label>Background <input id="background" data-edit type="color"></label></div>
           <span class="ribbon-label">This slide</span>
+        </div>
+        <div class="ribbon-group">
+          <div class="ribbon-controls">
+            <button class="rbtn" type="button" id="layoutMenu" data-glyph="layout" aria-haspopup="menu" title="Change this slide's layout">Layout ▾</button>
+            <button class="rbtn" type="button" id="resetSlide" title="Put this slide's placeholders back where its layout puts them">Reset slide</button>
+            <button class="rbtn" type="button" id="templatesOpen" data-glyph="grid" title="Browse templates">Templates</button>
+          </div>
+          <span class="ribbon-label">Template</span>
         </div>
       </div>
       <div class="ribbon-panel" id="tabTransition" role="tabpanel" hidden>
@@ -151,13 +156,13 @@
           <div class="ribbon-controls">
             <label><input id="snap" type="checkbox" checked> Snap to grid</label>
             <label><input id="showGrid" type="checkbox"> Show grid</label>
-            <label>Grid (pt) <input id="gridStep" type="number" min="1" max="360" step="1" value="8"></label>
+            <label>Step (pt) <input id="gridStep" type="number" min="1" max="360" step="1" value="8"></label>
           </div>
           <span class="ribbon-label">Grid</span>
         </div>
         <div class="ribbon-group">
           <div class="ribbon-controls">
-            <label><input id="snapLines" type="checkbox" checked> Enable snapping</label>
+            <label><input id="snapLines" type="checkbox" checked> Snapping</label>
             <label><input id="snapGuides" type="checkbox" checked> Snap to guides</label>
             <button type="button" class="btn small" id="snapOptions">Snap settings</button>
           </div>
@@ -165,24 +170,16 @@
         </div>
         <div class="ribbon-group">
           <div class="ribbon-controls">
-            <button type="button" class="btn small" id="addHorizontal" title="Add horizontal guide">＋ Horizontal</button>
-            <button type="button" class="btn small" id="addVertical" title="Add vertical guide">＋ Vertical</button>
+            <button type="button" class="btn small" id="guidesMenu" aria-haspopup="menu" title="Add, manage, delete or clear guides">Guides ▾</button>
             <select id="guideScope" aria-label="New guide scope"><option value="deck">All slides</option><option value="slide">This slide</option></select>
-          </div>
-          <div class="ribbon-controls">
             <label><input id="showGuides" type="checkbox" checked> Show guides</label>
             <label><input id="lockGuides" type="checkbox"> Lock guides</label>
-            <button type="button" class="btn small" id="manageGuides">Manage guides</button>
-          </div>
-          <div class="ribbon-controls">
-            <button type="button" class="btn small" id="deleteGuide">Delete selected</button>
-            <button type="button" class="btn small" id="clearGuides">Clear guides</button>
           </div>
           <span class="ribbon-label">Custom guides</span>
         </div>
         <div class="ribbon-group">
           <div class="ribbon-controls">
-            <label><input id="marginsOn" type="checkbox"> Show margins</label>
+            <label title="Show margins"><input id="marginsOn" type="checkbox" aria-label="Show margins"> Show</label>
             <label>Top <input id="margin-top" class="margin-value" type="number" min="0" step="1"></label>
             <label>Bottom <input id="margin-bottom" class="margin-value" type="number" min="0" step="1"></label>
             <label>Left <input id="margin-left" class="margin-value" type="number" min="0" step="1"></label>
@@ -225,18 +222,34 @@
     </nav>
 
     <div class="app-body">
-      <aside class="eside left" id="slidesPanel" data-open="true" aria-label="Slides">
+      <aside class="eside left" id="slidesPanel" data-open="true" data-view="slides" aria-label="Slides and templates">
         <div class="rail" hidden>
           <button class="ri" type="button" data-panel-open="" data-glyph="list" aria-label="Show slides" title="Slides"></button>
         </div>
         <div class="full">
           <div class="panel-head">
             <button class="ri" type="button" data-panel-close data-glyph="chevron-left" aria-label="Hide slides" title="Hide"></button>
-            <h2 class="ptitle">Slides</h2>
+            <div class="ptabs" role="tablist" aria-label="Left panel">
+              <button type="button" role="tab" id="paneSlides" aria-selected="true" aria-controls="slidesPane">Slides</button>
+              <button type="button" role="tab" id="paneTemplates" aria-selected="false" aria-controls="templatesPane" tabindex="-1">Templates</button>
+            </div>
             <button class="ri" type="button" id="addSlide" data-glyph="plus" aria-label="Add slide" title="Add slide"></button>
           </div>
           <hr class="prule">
-          <ol id="slideList"></ol>
+          <div id="slidesPane" role="tabpanel" aria-labelledby="paneSlides"><ol id="slideList"></ol></div>
+          <div id="templatesPane" role="tabpanel" aria-labelledby="paneTemplates" hidden>
+            <div class="tpl-tools">
+              <input type="search" id="tplSearch" placeholder="Search templates" aria-label="Search templates" maxlength="80">
+              <select id="tplCategory" aria-label="Filter by category"><option value="">All categories</option></select>
+            </div>
+            <div id="tplList" class="tpl-list"></div>
+            <div id="tplDetail" class="tpl-detail" hidden></div>
+            <div class="tpl-foot">
+              <button type="button" class="btn small" id="tplImport" title="Add a template from an .spt or .json file">Import…</button>
+              <button type="button" class="btn small" id="tplSave" title="Keep this presentation's design as a template">Save as template…</button>
+              <input type="file" id="tplFile" accept=".spt,.json,application/json" hidden>
+            </div>
+          </div>
         </div>
       </aside>
 
@@ -259,6 +272,7 @@
       </aside>
 
       <main class="app-work" aria-label="Slide editor">
+        <div id="templateBar" class="mode-bar template-bar" role="status" hidden></div>
         <div id="modeBar" class="mode-bar" role="status" hidden></div>
         <div class="canvas-wrap">
           <svg id="canvas" class="paper" role="group" aria-label="Slide canvas" tabindex="0"></svg>

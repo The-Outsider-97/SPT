@@ -15,7 +15,9 @@ import { motion } from "./motion.js";
 import { motionPath } from "./path.js";
 import { display, notesOf, textOf, styleText } from "./scene.js";
 import { sharing } from "./share.js";
+import { ribbon } from "./ribbon.js";
 import { slideList } from "./slidelist.js";
+import { templates } from "./templates.js";
 import { snapping } from "./snap.js";
 import { sounds } from "./sound.js";
 import { stage } from "./stage.js";
@@ -104,8 +106,7 @@ function render(next) {
     audio.render();
     select("slidePick").replaceChildren(...listLabels());
     select("slidePick").value = slide.id;
-    button("earlier").disabled = position === 0;
-    button("later").disabled = position === model.slides.length - 1;
+    button("moveMenu").disabled = model.slides.length < 2;
     button("removeSlide").disabled = model.slides.length <= 1;
     button("undo").disabled = !model.history.undo;
     button("redo").disabled = !model.history.redo;
@@ -135,6 +136,7 @@ function render(next) {
     effects.offerDirection();
     button("paste").disabled = !model.clipboard;
     button("paste").title = model.clipboard ? `Paste ${model.clipboard.label} (Ctrl+V)` : "Copy something first";
+    tpl.changed();
     markDirty();
 }
 const gridStep = () => Math.min(360, Math.max(1, Math.round(numeric("gridStep") || 8)));
@@ -151,12 +153,11 @@ function paintSelection() {
     const o = objects.length === 1 ? objects[0] : null;
     $("count").textContent = selection.size ? `${selection.size} selected` : String(model.slide.elements.length);
     $("objectForm").hidden = !o;
-    for (const id of ["arrange", "front", "back"])
+    for (const id of ["arrange", "arrangeMenu"])
         button(id).disabled = !selection.size;
     button("deleteObject").disabled = !selection.size || objects.some((i) => i.locked);
     button("copyObjects").disabled = !selection.size;
-    button("group").disabled = !canGroup(objects);
-    button("ungroup").disabled = !canUngroup(objects);
+    button("groupMenu").disabled = !canGroup(objects) && !canUngroup(objects);
     effects.offer();
     keys.changed();
     button("cropImage").disabled = !crop.target();
@@ -296,7 +297,7 @@ function edit(operations = [], options = {}, ids) {
         render(next);
         if (!options.action)
             await growTexts();
-        message("Edited");
+        message(next.warnings?.length ? next.warnings.join(" ") : "Edited");
     });
 }
 /** Give each text box that grows with its words the height its text needs, as part of the edit just made. */
@@ -336,7 +337,16 @@ function setSelection(ids) {
     resetSelection(ids);
     paintSelection();
 }
-const addSlide = (duplicate) => edit([{ op: duplicate ? "duplicate_slide" : "add_slide", slide_id: duplicate ? model.slide.id : crypto.randomUUID(), index: model.slides.findIndex((s) => s.id === model.slide.id) + 1 }], { select_added_slide: true }, []);
+/** A new slide follows the open one's design: after a title, divider or closing slide it is a "Title and content" slide. */
+function layoutForNext() {
+    const now = model.layouts.find((l) => l.id === model.slide.layout_id);
+    if (!now?.template)
+        return undefined;
+    const wanted = ["title", "section", "closing", "full-image", "summary"].includes(now.role ?? "") ? "content" : now.role;
+    return model.layouts.find((l) => l.template === now.template && l.role === wanted)?.id ?? now.id;
+}
+const addSlide = (duplicate) => edit([{ op: duplicate ? "duplicate_slide" : "add_slide", slide_id: duplicate ? model.slide.id : crypto.randomUUID(), index: model.slides.findIndex((s) => s.id === model.slide.id) + 1,
+        ...(duplicate ? {} : { layout_id: layoutForNext() }) }], { select_added_slide: true }, []);
 /** A text box: half the slide wide, one line tall, growing as it is typed into. The words are typed straight into it. */
 async function addTextBox(at, slide) {
     if (keys.recording())
@@ -413,7 +423,10 @@ function insertImage() {
                         throw Error("Choose a picture and describe it.");
                     await edit();
                     const entry = await api.upload("/uploads" + queryString({ name: picked.name, alt: alt.value }), picked);
-                    const next = await api.post("/uploads/insert", { ...version(), slide: model.slide.id, ids: [entry.id], alt: alt.value.trim() });
+                    // A picture goes into the slide's empty picture placeholder: the one selected, or the only one there is.
+                    const frames = model.scene.commands.filter((c) => c.placeholder?.role === "image" && c.placeholder.empty && !c.master);
+                    const frame = frames.find((c) => selection.has(c.id)) ?? (frames.length === 1 ? frames[0] : undefined);
+                    const next = await api.post("/uploads/insert", { ...version(), slide: model.slide.id, ids: [entry.id], alt: alt.value.trim(), ...(frame ? { placeholder: frame.id } : {}) });
                     assets.refresh();
                     resetSelection(next.selected_objects);
                     render(next);
@@ -456,6 +469,8 @@ const editor = {
     asset: path => "/api/docs/" + model.generation + path,
     get api() { return api; }, surface, selection, chosen, version, edit, enqueue, render, paintSelection, redraw, message, switchTo, addTextBox,
     select: resetSelection,
+    slidePicks: () => slides.picks(),
+    templatesChanged: () => tpl.picked(),
 };
 const journal = recovery(editor, (state, note) => tabs.adopt(state, note), () => drafts.size > 0 || Boolean(inline), state => tabs.update(state));
 const assets = uploads(editor, finishTools);
@@ -466,6 +481,9 @@ function editText() {
     const item = chosen()[0];
     if (!item || item.locked || selection.size !== 1 || inline || !["text", "shape"].includes(item.kind))
         return;
+    // An empty picture frame takes a picture, not words.
+    if (item.placeholder?.role === "image" && model.scene.commands.some(c => c.id === item.id && c.placeholder?.empty))
+        return insertImage();
     if (keys.recording())
         return message("Exit keyframe editing to change the words.", true);
     const object = surface.querySelector('[data-object="' + CSS.escape(item.id) + '"]');
@@ -649,6 +667,8 @@ const tabs = documentTabs(editor, {
         }
     }),
 });
+ribbon(document.querySelector(".app-ribbon"));
+const tpl = templates(editor, { adopt: (state, note) => tabs.adopt(state, note) });
 /** Open the format panel at a section and put the cursor in one of its fields. */
 function reveal(section, id) {
     right.setOpen(true);
@@ -669,19 +689,28 @@ on("agentChanges", () => agents.history());
 on("addSlide", () => addSlide(false));
 on("duplicateSlide", () => addSlide(true));
 on("removeSlide", () => edit([{ op: "remove_slide", slide_id: model.slide.id }], {}, []));
-on("earlier", () => slides.shift(model.slide.id, -1));
-on("later", () => slides.shift(model.slide.id, 1));
+on("moveMenu", () => {
+    const at = model.slides.findIndex((s) => s.id === model.slide.id);
+    openMenu($("moveMenu"), [
+        { label: "Move up", icon: "chevron-up", disabled: at <= 0, run: () => void slides.shift(model.slide.id, -1) },
+        { label: "Move down", icon: "chevron-down", disabled: at >= model.slides.length - 1, run: () => void slides.shift(model.slide.id, 1) },
+    ], { label: "Move slide" });
+});
 on("copyObjects", () => copies.copyObjects());
 on("paste", () => copies.paste());
 on("insertText", () => addObject("text"));
 on("insertShape", () => addObject("shape"));
 on("insertImage", insertImage);
 on("arrange", () => arrange({ axis: select("axis").value, mode: select("alignment").value }));
-on("front", () => arrange({ mode: "front" }));
-on("back", () => arrange({ mode: "back" }));
+on("arrangeMenu", () => openMenu($("arrangeMenu"), [
+    { label: "Bring to front", icon: "chevron-up", run: () => void arrange({ mode: "front" }) },
+    { label: "Send to back", icon: "chevron-down", run: () => void arrange({ mode: "back" }) },
+], { label: "Order" }));
 on("deleteObject", removeObjects);
-on("group", group);
-on("ungroup", ungroup);
+on("groupMenu", () => openMenu($("groupMenu"), [
+    { label: "Group", icon: "grid", title: "Ctrl+G", disabled: !canGroup(chosen()), run: () => void group() },
+    { label: "Ungroup", icon: "layout", title: "Ctrl+Shift+G", disabled: !canUngroup(chosen()), run: () => void ungroup() },
+], { label: "Group" }));
 on("undo", () => history("undo"));
 on("redo", () => history("redo"));
 on("saveDeck", () => tabs.save());
