@@ -4,6 +4,8 @@ Open, edit and present native `.spt` decks in a local browser. The app runs from
 
 [Three-slide example](examples/authoring-motion.spt) · [Form in motion](examples/morph-studio.spt) · [Branching review](examples/courtyard-review.spt)
 
+Template examples: [Corporate Azure](examples/template-corporate-azure.spt) · [Creative Studio](examples/template-creative-studio.spt) · [Executive Red](examples/template-executive-red.spt) · [Organic Earth](examples/template-organic-earth.spt) · [Architectural Minimal](examples/template-architectural-minimal.spt) · [Made by a user: Harbour Studio](examples/template-user-made-harbour-studio.spt) (its template, as an editable file: [harbour-studio.template.spt](examples/harbour-studio.template.spt))
+
 ### Guides, snapping and multiple presentations
 
 Use the [paired setup instructions](docs/AUTHORING.md#run-the-paired-application) with [SLAI #129](https://github.com/The-Outsider-97/SLAI/pull/129). The separate SPT editor needs that native guide and clipboard support.
@@ -11,6 +13,22 @@ Use the [paired setup instructions](docs/AUTHORING.md#run-the-paired-application
 Open several decks from **Menu → Open**. Add guides in **View**, snap a shape into place, then copy selected objects or linked slides to another tab. Enable startup restoration in **Menu → Autosave**. Each tab keeps its own history, review results and presentation session.
 
 [Workspace guide](docs/AUTHORING.md#work-across-presentations) · [Guides and snapping](docs/AUTHORING.md#guides-and-snapping) · [Tests, measurements and changed files](docs/VERIFICATION.md#guides-and-multiple-presentations)
+
+### Templates and layouts
+
+The left panel has two tabs, **Slides** and **Templates**. Templates holds **Blank**, five built-in designs (Corporate Azure, Creative Studio, Executive Red, Organic Earth, Architectural Minimal) and **My templates**. Each has ten layouts: title, section divider, title and content, two columns, text and image, full image, data and diagram, summary, closing and blank. They are drawn from native shapes and text, not pictures, so they stay sharp and editable.
+
+- **New presentation** opens a deck from the template in a new tab, on its title layout.
+- **Apply to deck…** shows a preview and lets you choose the whole deck or colours and fonts only. Words, pictures, notes, links, animations and object ids stay, and anything that cannot be placed is reported. One Undo takes it back.
+- Choose a layout, then **Apply to this slide**, **Add new slide**, or (after Ctrl/Shift-clicking several slides) **Apply to N selected slides**. **Design → Layout ▾** changes the layout of the current slide, and **Reset slide** puts its placeholders back.
+- Placeholders are ordinary objects: type into them, format them, move them. An empty one shows a prompt on the editing surface only, never in a show, a picture or an export. Enter on an empty picture frame asks for a picture. Dropping or inserting a picture over an empty frame fills it.
+- A slide's role (title, section and so on) belongs to the slide and survives duplicate, copy and reorder. Change it from the slide's menu or by changing its layout.
+- **Save as template…** keeps the open deck's design (or the selected slides') under **My templates**. From the template's **⋯** menu you can edit it (the deck opens as a Master slide plus one slide per layout), duplicate, rename, export and delete it. Built-in templates cannot be changed: editing one makes a copy. **Import…** reads an exported template, any `.spt`, or template JSON.
+- A saved `.spt` is self-contained. Changing or deleting a template never alters decks already made from it. When a newer version of a template is available the button reads **Update this deck…**, and customised placeholder positions are kept.
+
+The ribbon is one compact row per group on every tab and at every window width. When a window is too narrow, labels collapse to icons first, then trailing groups move into **More ▾**. In **View**, **Guides ▾** holds add horizontal, add vertical, manage, delete selected and clear; **Snap to guides** stays with snapping. Agents see a slide's template, role and placeholders: the outline agent uses the template's content layout and fills its placeholders, and the review agent flags unfilled ones.
+
+Limits: no gradients; PowerPoint export draws template art as shapes on each slide rather than as PowerPoint masters; groups are not kept inside a template; template art cannot be animated or selected on an ordinary slide (edit it in the template). Format details: [Templates](../../src/utils/presentation_formats/README.md#templates).
 
 ### Morph objects, editable text and slides
 
@@ -53,8 +71,8 @@ SPT uses SLAI Writer’s layout, built from the shared kit in `applications/tool
 | Place | What is there |
 |---|---|
 | Top bar | Menu (New, Open, Save, Share, Print, Present, Settings, shortcuts), Save, Undo, Redo, the slide selector, the presentation tabs (right-click for actions), **Share**, **Present** and the light/dark switch. |
-| Ribbon | **Home** (slide, insert, group and stacking actions), **Design** (title, size, background), **Transition**, **Sound**, **Slide show**, **View** (grid, guides, snapping and margins) and **Assistant** (SLAI agents). |
-| Left panel | Slide thumbnails (drag to reorder, right-click for the slide menu) and the add-slide button. |
+| Ribbon | **Home** (slide, insert, group and stacking actions), **Design** (title, size, background, template layout), **Transition**, **Sound**, **Slide show**, **View** (grid, guides, snapping and margins) and **Assistant** (SLAI agents). |
+| Left panel | Two tabs. **Slides**: thumbnails (drag to reorder, Ctrl/Shift-click to pick several, right-click for the slide menu) and the add-slide button. **Templates**: Blank, built-in designs and My templates, with their layouts. |
 | Right panel | **Assistant**, **Slide**, **Objects**, **Arrange selection** and **Animation sequence**. |
 | Status bar | Uploads, save status and recovery settings, slide number, size, messages, preview, fit and zoom. |
 
@@ -177,4 +195,15 @@ Checked after the text box, typing effects and review fixes (13 Dec 2026).
 | Separate Linux workspace, Python 3.13, headless Chromium: the same tests | 298 passed, 1 failed: the byte-for-byte legacy fixture, whose compressed bytes differ with that machine's zlib. It passes on the author's PC. |
 | Same workspace, headless Chromium: adding a text box from the ribbon, the slide right-click menu and the slide-list menu; typing on the slide; the box growing and shrinking with its text; one undo step per edit; typing and erasing effects with preview; shapes with text; rotated boxes; then the earlier walkthroughs again (grouping, snapping, motion paths, crop, sound, sharing, presenting) | Worked, no console errors. |
 
-Not run: the Node Playwright suites (`applications/spt/tests/browser.py`, `browser.cjs`). The editor has not been tried in a Windows browser.
+Checked after templates, layouts and the one-row ribbon (14 Dec 2026).
+
+| Where and command | Result |
+|---|---|
+| Separate Linux workspace, Python 3.13, headless Chromium: `python -m pytest -q tests/presentation_formats applications/spt/tests applications/tools/tests/test_server.py`, with `tsc -p tsconfig.json` in `applications/spt` and `applications/tools` | 379 passed, 1 failed: the byte-for-byte legacy fixture (that machine's zlib; it passed on the author's PC before). No type errors. |
+| Same workspace: `python -m applications.spt.tests.benchmark_workspace` (Node Playwright: guides through the new menu, tabs, snapping, restart) | Passed, five times in a row after one test step was made to retry a click that Chromium swallowed after a synthetic drag. |
+| New: `tests/presentation_formats/test_spt_templates.py` (32 test functions) and `test_spt_templates_browser.py` (11 test functions, 14 cases) | Library of 6 templates by 10 layouts, validation, title awareness, placeholders, non-destructive apply with undo, upgrades, My templates, import and export, clipboard, exports, agents and several open decks; Templates tab, apply dialog, save, editing mode, typing in a placeholder, picture frames, one-row ribbon at 1440, 1100, 820 and 560 px, the Guides menu and dark mode. |
+| Timing in that workspace | The six built-in templates build in about 40 ms; a new deck from a template about 100 ms; applying a template to a 100-slide deck about 30 ms and its undo about 4 ms; sixty layout thumbnail scenes about 115 ms (the editor draws and caches them as the list scrolls into view). |
+
+Screenshots: [examples/screenshots](examples/screenshots). Not run: the editor in a Windows browser, browser zoom other than 100%, and Windows display scaling.
+
+Also not run: the older Node suites `applications/spt/tests/browser.py` and `browser.cjs`.

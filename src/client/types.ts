@@ -28,16 +28,25 @@ export interface Item {
   group?: string; groupName?: string; visible?: boolean; transform?: { rotation: number; skew_x: number; skew_y: number; scale_x: number; scale_y: number };
   bounds: { x: number; y: number; width: number; height: number };
   accessibility: { alt_text?: string | null }; action?: { slide_id?: string } | null;
+  /** Set on an object that fills one of its layout's placeholders. */
+  placeholder?: { id: string; role: string };
 }
-export interface SlideRef { id: string; title: string; hidden: boolean }
+export interface SlideRef { id: string; title: string; hidden: boolean; layout_id?: string; role?: string | null }
+/** One layout of the deck and the template it came from. */
+export interface LayoutRef { id: string; name: string; key?: string; role?: string | null; template?: string | null; template_name?: string | null; placeholders: { id: string; role: string }[] }
+export interface TemplateUse { id: string; name: string; version: number; builtin: boolean; slides: number }
+export interface TemplateEdit { id: string; name: string; description: string; category: string; version: number; builtin: boolean }
 export interface Slide extends SlideRef {
   transition: { morph?: MorphRoute; kind: string; duration: number; direction?: string; sound?: Sound }; background: any; notes: any[];
-  elements: Item[]; object_ids: string[]; timeline: { tracks: Track[] };
+  layout_id?: string; elements: Item[]; object_ids: string[]; timeline: { tracks: Track[] };
 }
 export interface State {
   guides: Guide[]; tab: import("./tabs.js").Tab;
   generation: string; revision: number; title: string; slides: SlideRef[]; history: { undo: boolean; redo: boolean };
   music: Music | null; sounds: Record<string, string>; margins: Margins | null;
+  /** What an edit or a template change could not do as asked, in words. */
+  warnings?: string[];
+  layouts: LayoutRef[]; templates: TemplateUse[]; templateEdit: TemplateEdit | null;
   slide: Slide; scene: Scene; clipboard?: { kind: "slide" | "slides" | "elements"; label: string } | null;
   selected_object?: string; selected_objects?: string[];
 }
@@ -62,6 +71,10 @@ export interface Editor {
   redraw(): void;
   message(text: string, error?: boolean): void;
   switchTo(id: string): Promise<void>;
+  /** The slides picked in the slide list (the open slide is always one of them). */
+  slidePicks(): string[];
+  /** The slide selection changed: refresh what depends on it (the Templates tab). */
+  templatesChanged?(): void;
   /** A new text box that grows with its words, typed into straight away. `at` is a point on the slide, `slide` another slide. */
   addTextBox(at?: { x: number; y: number }, slide?: string): Promise<void>;
 }

@@ -109,27 +109,28 @@ async function engine(page){
       console.log("Restart restored order, active presentation, guides, zoom and slide");
       return;
     }
+    const guideCommand=async name=>{await click("guidesMenu");await page.getByRole("menuitem",{name}).click();};
     await engine(page);
     const original=await active();
     await ribbon("View");
-    await edit(()=>click("addVertical"));
+    await edit(()=>guideCommand("Add vertical guide"));
     await el("#guideScope").selectOption("slide");
-    await edit(()=>click("addHorizontal"));
+    await edit(()=>guideCommand("Add horizontal guide"));
     assert.deepEqual((await state()).guides.map(g=>g.scope),["deck",(await state()).slide.id]);
     await edit(()=>move(480,80,352,80));
     assert.ok(Math.abs((await state()).guides[0].position-350)<.01);
-    await click("manageGuides");
+    await guideCommand("Manage guides…");
     const row=el(".guide-row").first();
     await row.locator("input[type=text]").fill("Column");
     await row.locator("input[type=number]").fill("390.25");
     await row.getByText("Lock",{exact:true}).click();
     await edit(()=>button("Apply").click());
     assert.equal((await state()).guides[0].locked,true);
-    await click("manageGuides");
+    await guideCommand("Manage guides…");
     await button("Duplicate").click();
     await edit(()=>button("Apply").click());
     assert.equal((await state()).guides.length,3);
-    await edit(()=>click("deleteGuide"));
+    await edit(()=>guideCommand("Delete selected guide"));
     await el("#showGuides").uncheck();assert.equal(await el(".custom-guide").count(),0);
     await el("#showGuides").check();
     await edit(()=>move(150,133,302,135));
@@ -199,7 +200,9 @@ async function engine(page){
     await tab(2).focus();await page.keyboard.press("ArrowRight");
     await until(async()=>await active()!==map);
     await tab(2).dragTo(tab(0));await until(async()=> (await layout()).tabs[0].name==="Map.spt");
-    await tab(1).click();await until(async()=>await active()===original);
+    // Chromium sometimes swallows the first click after a synthetic drag; press again until the tab takes it
+    for(let tries=0;tries<4&&await active()!==original;tries++){await tab(1).click();await new Promise(r=>setTimeout(r,600));}
+    await until(async()=>await active()===original);
     const drop=await page.evaluateHandle(({name,data})=>{
       const transfer=new DataTransfer();
       transfer.items.add(new File([Uint8Array.from(atob(data),c=>c.charCodeAt(0))],name));
@@ -269,7 +272,7 @@ async function engine(page){
     await until(async()=>!(await layout()).tabs[1].presenting);
     await tab(1).click();await until(async()=>await active()===original);
     await ribbon("View");
-    await edit(()=>click("addVertical"));await edit(()=>click("undo"));
+    await edit(()=>guideCommand("Add vertical guide"));await edit(()=>click("undo"));
     await click("saveState");await el("#restoreWorkspace").check();await button("Apply").click();
     await until(async()=> (await layout()).tabs[0].save.settings.restore);
     await zoom(150);

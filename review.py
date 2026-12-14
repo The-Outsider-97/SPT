@@ -178,7 +178,11 @@ def slide_checks(doc, scope):
             if obj["kind"] in ("text", "shape"):
                 text = "\n".join("".join(r["text"] for r in paragraph["runs"])
                                 for paragraph in obj["payload"].get("paragraphs", ())).strip()
-                if text == "Your text" or (not text and obj["kind"] == "text"):
+                if obj.get("placeholder") and not text and obj["kind"] in ("text", "shape") and "paragraphs" in obj["payload"]:
+                    flag("text", f"This {obj['placeholder']['role']} placeholder is empty. It is left out of the show; fill it in or remove it.", obj)
+                elif obj.get("placeholder", {}).get("role") == "image" and obj["kind"] == "shape" and "paragraphs" not in obj["payload"]:
+                    flag("object", "This picture placeholder is empty. It is left out of the show; add a picture or remove it.", obj)
+                elif text == "Your text" or (not text and obj["kind"] == "text"):
                     flag("text", "Replace the placeholder or remove the empty text box.", obj)
             if access["role"] == "decorative":
                 continue

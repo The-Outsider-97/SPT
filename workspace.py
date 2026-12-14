@@ -53,7 +53,28 @@ class Workspace:
                   session TEXT, revision INTEGER, title TEXT, saved REAL, manual INTEGER,
                   digest TEXT, source BLOB, PRIMARY KEY(session,revision,manual));
                 CREATE INDEX IF NOT EXISTS recent ON snapshots(saved);
+                CREATE TABLE IF NOT EXISTS templates(
+                  id TEXT PRIMARY KEY, name TEXT NOT NULL, updated REAL, body TEXT NOT NULL);
             """)
+
+    # My Templates: stored whole as JSON next to the other local data, so they survive restarts.
+    def templates(self):
+        with self.db() as db:
+            return [json.loads(r["body"]) for r in db.execute("SELECT body FROM templates ORDER BY updated DESC")]
+
+    def template(self, key):
+        with self.db() as db:
+            row = db.execute("SELECT body FROM templates WHERE id=?", (key,)).fetchone()
+        return json.loads(row["body"]) if row else None
+
+    def keep_template(self, template):
+        with self.db() as db:
+            db.execute("INSERT INTO templates(id,name,updated,body) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,"
+                       "updated=excluded.updated,body=excluded.body", (template["id"], template["name"], time.time(), json.dumps(template)))
+
+    def drop_template(self, key):
+        with self.db() as db:
+            db.execute("DELETE FROM templates WHERE id=?", (key,))
 
     @contextmanager
     def db(self):
@@ -119,11 +140,12 @@ class Workspace:
             else:
                 raise BadRequest("Unknown Uploads command.")
 
-    def insert(self, doc, slide, keys, x=None, y=None, alt=None):
+    def insert(self, doc, slide, keys, x=None, y=None, alt=None, into=None):
         if not isinstance(keys, list) or not 1 <= len(keys) <= 32 or not all(isinstance(k, str) for k in keys):
             raise BadRequest("Insert between 1 and 32 assets at a time.")
         canvas = doc.compile_slide(slide, authored=True)["canvas"]
         w, h = canvas["width"], canvas["height"]
+        frame = self._frame(doc, slide, into, x, y) if len(keys) == 1 else None   # a picture dropped on an empty picture frame fills it
         x = w/2 if x is None else finite(x, "drop x")
         y = h/2 if y is None else finite(y, "drop y")
         cols = math.ceil(math.sqrt(len(keys)))
@@ -161,9 +183,25 @@ class Workspace:
                                    name=row["name"], role="image", alt_text=alt or row["alt"] or row["name"])
                 items.append(item["id"])
                 ops.append({"op": "add_element", "slide_id": slide, "element": item})
+                if frame:
+                    ops.append({"op": "use_placeholder", "placeholder_id": frame, "element_id": item["id"]})
             db.executemany("UPDATE uploads SET used=? WHERE id=?", [(time.time(), k) for k in files])
             doc.apply_with_assets(files.values(), ops, expected_revision=doc.revision)
         return items
+
+    @staticmethod
+    def _frame(doc, slide, into, x, y):
+        """The empty picture placeholder named by `into`, or the one under the drop point."""
+        from src.utils.presentation_formats.spt_templates import is_empty_placeholder
+        for element in doc.slide_details(slide)["elements"]:
+            link = element.get("placeholder")
+            if not link or link["role"] != "image" or not is_empty_placeholder(element):
+                continue
+            box = element["bounds"]
+            if element["id"] == into or (into is None and x is not None and y is not None
+                                         and box["x"] <= x <= box["x"] + box["width"] and box["y"] <= y <= box["y"] + box["height"]):
+                return element["id"]
+        return None
 
     def history(self, exclude=""):
         with self.db() as db:

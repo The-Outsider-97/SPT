@@ -2,6 +2,7 @@
 import type { Clipboard } from "./clipboard.js";
 import { confirmDialog, h, openMenu, promptDialog } from "./kit.js";
 import { display, type Scene } from "./scene.js";
+import { roleName } from "./templates.js";
 import type { Editor, SlideRef } from "./types.js";
 
 const MIME = "application/x-spt-slide";
@@ -15,6 +16,27 @@ export function slideList(editor: Editor, list: HTMLElement, copies: Clipboard) 
   const signature = () => editor.model.generation + "/" + editor.model.revision;
   const position = (id: string) => editor.model.slides.findIndex((s) => s.id === id);
   const slideOf = (id: string) => editor.model.slides[position(id)];
+  /** Slides picked with Ctrl/Cmd or Shift click, for actions on several slides (a layout, a template). */
+  const picked = new Set<string>();
+  let anchor = "";
+  const picks = (): string[] => {
+    const ids = editor.model.slides.map((s) => s.id).filter((id) => picked.has(id));
+    return ids.length > 1 ? ids : [editor.model.slide.id];
+  };
+  function pick(id: string, event: MouseEvent): boolean {
+    if (!(event.ctrlKey || event.metaKey || event.shiftKey)) { picked.clear(); anchor = id; return false; }
+    const order = editor.model.slides.map((s) => s.id);
+    if (event.shiftKey) {
+      const [a, b] = [order.indexOf(anchor || editor.model.slide.id), order.indexOf(id)].sort((x, y) => x - y);
+      picked.clear();
+      for (const slide of order.slice(a, b! + 1)) picked.add(slide);
+    } else {
+      if (!picked.size) picked.add(editor.model.slide.id);
+      if (picked.has(id)) picked.delete(id); else picked.add(id);
+      anchor = id;
+    }
+    return true;
+  }
 
   async function load(): Promise<void> {
     while (loading < 2 && queue.length) {
@@ -152,9 +174,18 @@ export function slideList(editor: Editor, list: HTMLElement, copies: Clipboard) 
     void run();
   });
 
+  const tag = (slide: SlideRef): Node | null => {
+    const name = slide.role && !["content", "blank"].includes(slide.role) ? roleName(slide.role) : "";
+    return name ? h("span", { class: "role-tag", text: name, attrs: { title: "This slide's layout role" } }) : null;
+  };
+  function paintPicks(): void {
+    for (const li of list.querySelectorAll<HTMLElement>("li[data-slide]")) li.classList.toggle("picked", picked.has(li.dataset["slide"]!));
+  }
+
   function render(label: (slide: SlideRef, index: number) => string): void {
     observer?.disconnect();
     queue = [];
+    for (const id of [...picked]) if (position(id) < 0) picked.delete(id);
     if (previewRevision !== signature()) {
       previews.clear();
       previewRevision = signature();
@@ -177,16 +208,18 @@ export function slideList(editor: Editor, list: HTMLElement, copies: Clipboard) 
       const button = h("button", {
         type: "button",
         attrs: { "aria-current": slide.id === selected ? "true" : null, title: "Drag to reorder · right-click for more" },
-        on: { click: () => void editor.switchTo(slide.id) },
-      }, thumb as unknown as Node, label(slide, i));
+        on: { click: (event: MouseEvent) => {
+          if (pick(slide.id, event)) { paintPicks(); editor.templatesChanged?.(); } else void editor.switchTo(slide.id);
+        } },
+      }, thumb as unknown as Node, label(slide, i), tag(slide));
       if (slide.id === selected) display(thumb, editor.model.scene);
       else if (previews.has(slide.id)) display(thumb, previews.get(slide.id)!);
       else observer!.observe(thumb);
-      return h("li", { class: slide.hidden ? "skipped" : "", attrs: { draggable: "true", "data-slide": slide.id } }, button);
+      return h("li", { class: (slide.hidden ? "skipped" : "") + (picked.has(slide.id) ? " picked" : ""), attrs: { draggable: "true", "data-slide": slide.id } }, button);
     }));
     const current = list.querySelector<HTMLButtonElement>('[aria-current="true"]');
     current?.scrollIntoView({ block: "nearest" });
     if (hadFocus) current?.focus({ preventScroll: true });
   }
-  return { render, shift };
+  return { render, shift, picks };
 }

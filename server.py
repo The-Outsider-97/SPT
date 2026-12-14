@@ -34,6 +34,7 @@ from .workspace import AutoSave, DEFAULTS, Sessions, Workspace, label
 from src.utils.presentation_formats.spt_visual import LIMIT, MIMES
 from .assistant import Assistant
 from .review import Scope, corrections, deck_texts, slide_checks
+from .templates import CATEGORIES, Library, card
 
 ROOT = Path(__file__).parent
 TOOLS_WEB = ROOT.parent / "tools" / "web"
@@ -52,6 +53,7 @@ ROUTES = Router()
 class Studio(Sessions):
     def __init__(self, document, prefs=None, assistant=None, client_dir=None, data_dir=None, write_file=False):
         super().__init__(Workspace(data_dir))
+        self.library = Library(self.store)
         self.client_dir = Path(client_dir) if client_dir else ROOT / "dist"
         self.assistant = assistant or Assistant()
         self.prefs = prefs
@@ -136,7 +138,10 @@ class Deck:
             "slides": slides,
             "history": doc.history_state(),
             "slide": doc.slide_details(selected),
-            "scene": doc.compile_slide(selected, authored=True),
+            "scene": doc.compile_slide(selected, authored=True, prompts=True),
+            "layouts": doc.layouts,
+            "templates": doc.templates,
+            "templateEdit": doc.template_edit,
             "clipboard": self.clipboard(),
             "music": doc.music,
             "margins": doc.margins,
@@ -207,7 +212,7 @@ def route(method, path, *, locked=True):
         def guarded(app, req):
             sid = getattr(req, "params", {}).get("sid")
             if isinstance(app, Studio):
-                if sid is None and len(app.sessions) > 1 and path not in {"document", "config", "uploads", "recovery"}:
+                if sid is None and len(app.sessions) > 1 and path not in {"document", "config", "uploads", "recovery", "templates"}:
                     raise Conflict("Choose a presentation session.")
                 app = app.resolve(sid)
             with app.lock if locked else nullcontext(), _refusals():
@@ -254,7 +259,8 @@ def state(app, req):
 @route("GET", "previews/{slide_id}")
 def preview(app, req):
     app.check(req.query)
-    return app.document.compile_slide(req.params["slide_id"], authored=True)
+    # Pictures, PDF copies and thumbnails come from here: an unfilled placeholder is left out, as in a show.
+    return app.document.compile_slide(req.params["slide_id"], authored=True, prompts=req.query.get("prompts") == "1")
 
 
 @route("GET", "previews/{slide_id}/motion")
@@ -407,7 +413,7 @@ def add_image(app, req):
         raise BadRequest("Unsupported image format.")
     store = app.autosave.store
     key = store.register(req.str_query("name", max_len=255) or "Image"+suffix, req.bytes(LIMIT), alt)
-    ids = store.insert(app.document, slide, [key], alt=alt)
+    ids = store.insert(app.document, slide, [key], alt=alt, into=req.query.get("placeholder") or None)
     app.show = None
     return {**app.state(slide), "selected_object": ids[0]}
 
@@ -444,7 +450,7 @@ def insert_uploads(app, req):
     alt = data.get("alt")
     if alt is not None and (not isinstance(alt, str) or not alt.strip() or len(alt) > 2000):
         raise BadRequest("Describe the selected picture in at most 2,000 characters.")
-    ids = app.autosave.store.insert(app.document, data["slide"], data["ids"], data.get("x"), data.get("y"), alt)
+    ids = app.autosave.store.insert(app.document, data["slide"], data["ids"], data.get("x"), data.get("y"), alt, data.get("placeholder"))
     app.show = None
     return {**app.state(data["slide"]), "selected_objects": ids}
 
@@ -639,6 +645,102 @@ def make_copy(app, req):
     return file_response(raw, name, mime)
 
 
+# ---------------------------------------------------------------- templates
+
+@route("GET", "templates", locked=False)
+def template_list(app, req):
+    lib = app.desk.library
+    return {"templates": lib.cards(req.query.get("q", ""), req.query.get("category", "")), "categories": list(CATEGORIES)}
+
+
+@route("GET", "templates/{template_id}/layouts/{layout}", locked=False)
+def template_scene(app, req):
+    return app.desk.library.scene(req.params["template_id"], req.params["layout"])
+
+
+@route("GET", "templates/{template_id}/export", locked=False)
+def template_export(app, req):
+    template = app.desk.library.get(req.params["template_id"])
+    return file_response(SPTDocument.template_deck(template).dumps(), label(template["name"])[:96] + " template.spt", MIME_TYPE)
+
+
+@route("POST", "templates/import", locked=False)
+def template_import(app, req):
+    return card(app.desk.library.imported(req.bytes(DEFAULT_LIMITS.max_archive_bytes)))
+
+
+@route("POST", "templates/manage", locked=False)
+def template_manage(app, req):
+    result = app.desk.library.manage(req.json())
+    return card(result) if "layouts" in result else result
+
+
+@route("POST", "templates/new")
+def template_new(app, req):
+    data = req.json()
+    app.check(data)
+    doc = SPTDocument.from_template(app.desk.library.get(data["template"]), label(data.get("title", "Untitled")))
+    return app.desk.create(doc).state()
+
+
+@route("POST", "templates/edit")
+def template_open(app, req):
+    data = req.json()
+    app.check(data)
+    template = app.desk.library.get(data["template"])
+    return app.desk.create(SPTDocument.template_deck(template)).state()
+
+
+@route("POST", "templates/save")
+def template_save(app, req):
+    """Keep this presentation as a template: the one being edited, or a new one made from its master and chosen slides."""
+    data = req.json()
+    app.check(data)
+    doc, lib = app.document, app.desk.library
+    name = str(data.get("name", "")).strip()[:120]
+    if doc.template_edit:
+        template, warnings = doc.to_template(name=name or None, description=data.get("description"), category=data.get("category"))
+        saved = lib.save(template, as_new=data.get("as_new") is True, name=name or None)
+        # Saving a new version replaces the layouts the deck shows, so it keeps editing the saved one.
+        doc.set_template_identity(saved)
+    else:
+        if not name:
+            raise BadRequest("Give the template a name.")
+        template = doc.extract_template(template_id=lib._fresh_id(name), name=name, description=str(data.get("description", ""))[:600],
+                                        category=data.get("category") if data.get("category") in CATEGORIES else "Custom",
+                                        slide_ids=data.get("slide_ids"))
+        saved, warnings = lib.save(template, as_new=True), []
+    return {"template": card(saved), "warnings": warnings, "tab": app.summary()}
+
+
+@route("POST", "templates/apply")
+def template_apply(app, req):
+    data = req.json()
+    app.check(data)
+    doc, lib = app.document, app.desk.library
+    template = lib.get(data["template"])
+    scope = data.get("scope", "all")
+    slide = data.get("slide")
+    kwargs = {"scope": scope, "slide_ids": data.get("slide_ids") or None, "layout": data.get("layout") or None}
+    if data.get("preview"):
+        trial = doc.snapshot()
+        result = trial.apply_template(template, **kwargs)
+        changed = [s for s in trial.query_slides(limit=None) if s["id"] in set(result.changed_ids)]
+        before = {s["id"]: s for s in doc.query_slides(limit=None)}
+        shown = [s["id"] for s in changed if s["id"] in before][:6]
+        if slide in before and slide not in shown:
+            shown = [slide] + shown[:5]
+        return {"warnings": list(result.warnings), "slides": len(changed),
+                "scenes": [{"id": i, "scene": trial.compile_slide(i, authored=True)} for i in shown],
+                "kept": sum(1 for w in result.warnings if "kept" in w)}
+    order = [s["id"] for s in doc.query_slides(limit=None)]
+    result = doc.apply_template(template, expected_revision=doc.revision, **kwargs)
+    app.show = None
+    out = app.state(_nearest(doc, order, slide))
+    out["warnings"] = list(result.warnings)
+    return out
+
+
 @route("POST", "edit")
 def edit(app, req):
     data = req.json()
@@ -646,6 +748,7 @@ def edit(app, req):
     doc = app.document
     slide = data.get("slide")
     action = data.get("action", "apply")
+    warnings = ()
     prior_title = doc.title
     if action == "undo":
         doc.undo()
@@ -658,12 +761,16 @@ def edit(app, req):
             added = set(result.changed_ids)
             slide = next((s["id"] for s in doc.query_slides(limit=None) if s["id"] in added), slide)
         slide = _nearest(doc, order, slide)
+        warnings = result.warnings
     else:
         raise BadRequest("Unknown edit command.")
     if doc.title != prior_title and not app.autosave.path:
         app.filename = doc.title[:196] + ".spt"
     app.show = None
-    return app.state(slide)
+    out = app.state(slide)
+    if warnings:
+        out["warnings"] = list(warnings)
+    return out
 
 
 def _nearest(doc, order, slide):
@@ -811,15 +918,24 @@ def _outline_operations(doc, outline, picks, current):
         if "\n" in value:  # one paragraph per line, as when it is typed
             operations.append({"op": "set_text", "element_id": element, "text": value})
 
+    # In a template deck the new slides use its "Title and content" layout and fill its placeholders, so they look like the rest.
+    now = next((l for l in doc.layouts if l["id"] == doc.slide_details(current, include_elements=False)["layout_id"]), None)
+    content = now and now.get("template") and next(
+        (l for l in doc.layouts if l["template"] == now["template"] and l["role"] == "content"), None)
     for offset, pick in enumerate(picks):
         planned, slide_id = outline["slides"][pick], str(uuid4())
         added.append(slide_id)
         operations.append(
-            {"op": "add_slide", "slide_id": slide_id, "title": planned["title"], "index": index + offset}
+            {"op": "add_slide", "slide_id": slide_id, "title": planned["title"], "index": index + offset,
+             **({"layout_id": content["id"]} if content else {})}
         )
-        text(slide_id, "Heading", planned["title"], 0.07, 0.17, 36)
-        if planned["lines"]:
-            text(slide_id, "Body", "\n".join(planned["lines"]), 0.28, 0.66, 22)
+        if content:
+            fills = {"title": planned["title"], **({"body": "\n".join(planned["lines"])} if planned["lines"] else {})}
+            operations.append({"op": "fill_placeholders", "slide_id": slide_id, "fills": fills})
+        else:
+            text(slide_id, "Heading", planned["title"], 0.07, 0.17, 36)
+            if planned["lines"]:
+                text(slide_id, "Body", "\n".join(planned["lines"]), 0.28, 0.66, 22)
         operations.append(
             {
                 "op": "update_slide",

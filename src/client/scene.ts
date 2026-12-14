@@ -14,6 +14,10 @@ export interface Command {
     labels?: { paragraphs: unknown[]; style: Style; opacity: number }[] };
   transform: { rotation: number; skew_x: number; skew_y: number; scale_x: number; scale_y: number };
   accessibility: { alt_text?: string | null }; action?: { slide_id?: string } | null;
+  /** Art from the slide's template (master or layout): drawn under the slide's own objects and never selectable. */
+  master?: boolean;
+  /** An object that fills one of the layout's placeholders; `empty` ones show their `prompt` while editing and are left out of shows. */
+  placeholder?: { role: string; empty: boolean; prompt?: string };
 }
 export interface Scene { canvas: { width: number; height: number }; background: { fill?: string }; commands: Command[] }
 /** The share cut from each side of a picture, and its own width over height. */
@@ -21,7 +25,7 @@ export interface Crop { left: number; top: number; right: number; bottom: number
 /** The slide's own look. The editor has it in styles.css; a picture of a slide and the web page need it with them. */
 export const SLIDE_CSS = ".slide-text,.slide-placeholder{height:100%;width:100%;overflow:hidden;overflow-wrap:anywhere;white-space:pre-wrap;line-height:1.15;font-family:Arial,sans-serif;color:#172c25}" +
   ".slide-caret{display:inline-block;width:0;height:1em;margin-left:.04em;border-left:.08em solid currentColor;vertical-align:text-bottom}" +
-  ".slide-placeholder{color:#444;background:#e8e8e8;font-size:15px;padding:5px}.slide-text p{margin:0}" +
+  ".slide-placeholder{color:#444;background:#e8e8e8;font-size:15px;padding:5px}.slide-prompt.picture{height:100%;display:flex;align-items:center;justify-content:center;color:#8a8f98;font:15px Arial,sans-serif;text-align:center}.slide-text p{margin:0}" +
   ".slide-table{border-collapse:collapse;width:100%;font-size:14px;color:#172c25}.slide-table td{border:1px solid #777;padding:3px}";
 
 let assetSource = (id: string): string => "/api/images/" + id;
@@ -55,6 +59,18 @@ export function outlinePath(g: Geometry, width: number, height: number): string 
     ? "Q " + v.cx*width + " " + v.cy!*height + " "
     : "C " + v.cx*width + " " + v.cy!*height + " " + v.dx*width + " " + v.dy!*height + " ";
   return g.vertices.map((v, i) => (i ? part(v) : "M") + v.x*width + " " + v.y*height).join(" ") + (g.closed ? " Z" : "");
+}
+
+/** What an empty placeholder looks like while editing: a dashed frame and its prompt in grey. Never drawn in a show or export. */
+function promptLayer(c: Command): SVGElement {
+  const { width, height } = c.bounds;
+  const frame = s("rect", { attrs: { width, height, fill: "none", stroke: "#8a8f98", "stroke-width": 1.5, "stroke-dasharray": "6 4", "pointer-events": "none" } });
+  const words = c.placeholder?.prompt || "Click to add content";
+  if (c.placeholder?.role === "image")
+    return s("g", { attrs: { class: "placeholder-prompt", "pointer-events": "none" } }, frame,
+      foreignBox(width, height, h("div", { class: "slide-prompt picture", text: "▣  " + words })));
+  const text = textLayer({ ...c, kind: "shape", payload: { paragraphs: [{ runs: [{ text: words, style: {} }], style: {} }] } }, { ...c.style, color: "#8a8f98", opacity: 1 });
+  return s("g", { attrs: { class: "placeholder-prompt", "pointer-events": "none" } }, frame, text);
 }
 
 export interface DrawOptions { selection?: Set<string>; activate?: (id: string) => void; gridStep?: number }
@@ -257,6 +273,10 @@ export function draw(scene: Scene, { selection, activate, gridStep }: DrawOption
   }
   for (const c of scene.commands) {
     const { width, height } = c.bounds;
+    if (c.master) {   // template art: shown, but nothing to select or click
+      layer.append(s("g", { attrs: { transform: place(c, c.bounds), "pointer-events": "none", "data-master": "" } }, body(c)));
+      continue;
+    }
     const opacity = Number.isFinite(c.style["opacity"]) ? c.style["opacity"] : 1;
     const node = s("g", { attrs: { transform: place(c, c.bounds), "data-object": c.id } },
       s("rect", { attrs: { width, height, fill: "transparent" } }),
@@ -269,6 +289,7 @@ export function draw(scene: Scene, { selection, activate, gridStep }: DrawOption
       node.setAttribute("data-morph-fallback", c.morph.mode);
       node.append(s("title", {text:c.morph.reason}));
     }
+    if (selection && c.placeholder?.empty) node.append(promptLayer(c));
     if (selection) {
       node.classList.add("object-hit");
       if (selection.has(c.id)) node.append(s("rect", { attrs: { width, height, class: "selection" } }));
