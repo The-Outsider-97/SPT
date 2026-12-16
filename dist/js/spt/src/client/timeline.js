@@ -1,10 +1,11 @@
 /** Keyframe authoring edits native tracks. Scrubbing asks the same compiler as the show. */
 import { h, s } from "./kit.js";
-import { EASINGS } from "./path.js";
+import { EASINGS, legsOf, pointsOf } from "./path.js";
 import { display } from "./scene.js";
 import { openMorph } from "./morph.js";
 import { outlineOf, vertices } from "./vertices.js";
 import { localPoint } from "./mode.js";
+import { keyTools } from "./keytools.js";
 const $ = (id) => document.getElementById(id);
 const select = (id) => document.getElementById(id);
 const n = (id) => Number($(id).value);
@@ -15,18 +16,23 @@ const lettering = ["font_size", "font_weight", "font_family", "text_color", "ita
 const styleMap = { fill_color: "fill", stroke_color: "stroke", text_color: "color" };
 const defaults = { font_family: "Arial", font_size: 24, font_weight: 400, opacity: 1, stroke_width: 1, stroke_color: "#26394a",
     fill_color: "#427865", text_color: "#172c25", italic: false, underline: false, strike: false, line_spacing: 1.15, pivot_x: .5, pivot_y: .5 };
-export function timeline(editor, finish, stopFX, handles) {
+export function timeline(editor, finish, stopFX, handles, editPath) {
     const panel = $("timeline"), prop = select("timeProp"), scrub = $("scrub"), key = $("timeKey"), record = $("timeRecord");
     let time = 0, slide = "", target = "", displayed, raf = 0, seq = 0, starts = {}, duration = 0;
     let draft = "";
+    let keys; // group editing of keys (keytools.ts), made once the timeline functions below exist
+    /** The property layer at the playhead (what keys set, without paths or effects on top), and each path's health. */
+    let core = [], pathInfo = {}, pathSel;
     const identity = () => [target, prop.value, time].join("/");
-    key.oninput = () => { draft = identity(); };
+    key.oninput = () => { draft = identity(); keepKey(); };
     let previous = "", playing = false, lastProp = "", lastTrack = "", moved = false;
     const open = () => !panel.hidden;
     const recording = () => open() && record.checked;
     const single = () => editor.chosen().length === 1 ? editor.chosen()[0] : undefined;
     const scene = () => displayed || editor.model.scene;
     const command = () => scene().commands.find(c => c.id === single()?.id);
+    /** Where a key is recorded from: the object without its motion path or effects, so they are never counted twice. */
+    const source = () => core.find(c => c.id === single()?.id) ?? command();
     const tracks = () => editor.model.slide.timeline.tracks;
     const find = (p, id = single()?.id) => tracks().find(t => t.target_id === id && t.effect === "keyframe" && t.property === p);
     const start = (t) => starts[t.id] ?? t.delay ?? 0;
@@ -68,6 +74,8 @@ export function timeline(editor, finish, stopFX, handles) {
         stop();
         vertex.finish();
         displayed = undefined;
+        core = [];
+        pathSel = undefined;
         record.checked = false;
         draft = "";
         position(0);
@@ -104,12 +112,25 @@ export function timeline(editor, finish, stopFX, handles) {
         const item = single(), p = prop.value, t = find(p), k = selected(t);
         const can = !!item && !item.locked;
         const geometry = p === "geometry";
+        const group = keys?.selected() > 0;
         $("timeAdd").disabled = !can;
-        $("timeDelete").disabled = !k;
-        $("timeDuplicate").disabled = !k;
-        $("timeMove").disabled = $("timeNew").disabled = !k || k.offset === 0 || k.offset === 1;
+        $("timeDelete").disabled = !k && !group;
+        $("timeDuplicate").disabled = !k && !group;
+        $("timeMove").disabled = $("timeNew").disabled = !group && (!k || k.offset === 0 || k.offset === 1);
+        $("timeMode").textContent = recording() ? "Recording keys at " + time + " s" : "Base editing";
         if (document.activeElement !== $("timeNew"))
             $("timeNew").value = String(time);
+        const hasPath = !!item && tracks().some(x => x.target_id === item.id && x.effect === "path");
+        if (pathSel && (!item || pathSel.id !== item.id || !hasPath))
+            pathSel = undefined;
+        $("timePath").disabled = !hasPath;
+        $("timeConvert").disabled = !hasPath || !can;
+        $("timeToPath").disabled = !can || !(find("x") && find("y"));
+        if (pathSel) { // a waypoint of the path is selected: the same buttons edit it
+            $("timeMove").disabled = $("timeNew").disabled = $("timeDelete").disabled = false;
+            if (document.activeElement !== $("timeNew"))
+                $("timeNew").value = String(arrival(pathSel.id, pathSel.leg));
+        }
         $("timeApply").disabled = !t;
         $("timeSingle").disabled = !t;
         $("vertices").disabled = !can || !outlineOf(item);
@@ -136,7 +157,7 @@ export function timeline(editor, finish, stopFX, handles) {
             $("curveCoords").value = (current?.curve || t.curve || [.25, .1, .25, 1]).join(",");
         }
         curve();
-        let val = k?.value ?? (item ? base(item, p, command()) : "");
+        let val = k?.value ?? (item ? base(item, p, source()) : "");
         if (item && !k && t?.relative && typeof val === "number")
             val = round(val - base(item, p));
         key.disabled = geometry || !can;
@@ -151,14 +172,16 @@ export function timeline(editor, finish, stopFX, handles) {
         }
         panel.classList.toggle("recording", recording());
         if (!vertex.active())
-            msg(!can ? "Select one unlocked object." : recording() ? "Recording changes on " + item.name + " at " + time + " s. Uncheck to edit the base object." : "Base editing · Set key records the value above. Select a diamond to edit its key.");
+            msg(pathSel ? "Path point " + (pathSel.leg + 1) + " · Move key sets when it is reached, Delete key removes the point, Edit path changes where it goes." : !can ? "Select one unlocked object." : recording() ? "Recording changes on " + item.name + " at " + time + " s. Uncheck to edit the base object." : "Base editing · Set key records the value above. Select a diamond to edit its key.");
     }
     function rows() {
         const root = $("timeRows");
         const collapsed = new Set([...root.querySelectorAll("details:not([open])")].map(x => x.dataset.id));
         root.replaceChildren();
+        const needle = $("timeFilter").value.trim().toLowerCase();
         for (const item of editor.model.slide.elements) {
-            const mine = tracks().filter(t => t.target_id === item.id);
+            const named = !needle || item.name.toLowerCase().includes(needle);
+            const mine = tracks().filter(t => t.target_id === item.id && (named || t.property.replaceAll("_", " ").includes(needle) || (t.effect || "").includes(needle)));
             if (!mine.length)
                 continue;
             const group = h("details", { open: !collapsed.has(item.id), data: { id: item.id } }, h("summary", { text: item.name }));
@@ -172,7 +195,12 @@ export function timeline(editor, finish, stopFX, handles) {
                     effects.set(label, el);
                     group.append(el);
                 }
-                const row = h("div", { class: "time-track" });
+                if (t.effect === "path") { // the path's x, y and turn tracks are one row: its keys are the waypoints
+                    if (t.property === "path_x")
+                        effects.get(label).append(pathRow(item, t));
+                    continue;
+                }
+                const row = h("div", { class: "time-track flagged" + (t.muted ? " muted" : "") });
                 const play = h("button", { text: t.property.replaceAll("_", " "), type: "button", title: "Preview " + t.property });
                 play.onclick = () => void run(t.id, true);
                 if (t.morph) {
@@ -180,6 +208,19 @@ export function timeline(editor, finish, stopFX, handles) {
                     play.textContent = "Morph → " + (editor.model.slide.elements.find(el => el.id === t.morph.to)?.name || "target");
                 }
                 row.append(play);
+                const flags = (label, title, on, toggle) => {
+                    const b = h("button", { type: "button", class: "track-flag", text: label, title, attrs: { "aria-pressed": String(on), "aria-label": title } });
+                    b.onclick = toggle;
+                    return b;
+                };
+                row.append(flags("M", t.muted ? "Unmute " + t.property : "Mute " + t.property + " (kept, but not played)", !!t.muted, () => void keys.flag([t.id], { muted: !t.muted })));
+                if (t.effect !== "keyframe")
+                    row.append(h("span", { class: "track-flag-gap" }));
+                else
+                    row.append(flags("S", t.sync ? "Leave synchronized group" : "Synchronize with this object's other keyframe tracks", !!t.sync, () => {
+                        const mates = tracks().filter(x => x.target_id === item.id && x.effect === "keyframe").map(x => x.id);
+                        void keys.flag(mates, { sync: t.sync ? null : "sync" });
+                    }));
                 const lane = h("div", { class: "key-lane" });
                 row.append(lane);
                 const frames = t.keyframes || [];
@@ -188,50 +229,107 @@ export function timeline(editor, finish, stopFX, handles) {
                     const when = round(at(t, k));
                     const marker = h("button", { class: "time-key", type: "button", title: t.property + " · " + when + " s",
                         attrs: { "aria-label": t.property + " key " + when + " seconds" }, css: { left: (100 * when / Number(scrub.max)) + "%" } });
-                    marker.onclick = () => {
-                        if (moved) {
-                            moved = false;
-                            return;
-                        }
-                        if (t.morph) {
-                            void openMorph(editor, "object", t);
-                            return;
-                        }
-                        if (t.effect !== "keyframe") {
-                            void run(t.id, true);
-                            return;
-                        }
+                    const pick = (when) => {
                         vertex.finish();
                         editor.select([item.id]);
                         editor.paintSelection();
                         prop.value = t.property;
-                        record.checked = true;
                         void seek(when, true);
                     };
-                    if (t.effect === "keyframe" && k.offset > 0 && k.offset < 1) {
-                        marker.onpointerdown = e => { moved = false; marker.setPointerCapture(e.pointerId); };
-                        marker.onpointermove = e => {
-                            if (!marker.hasPointerCapture(e.pointerId))
+                    if (t.effect === "keyframe")
+                        keys.marker(marker, lane, t, frames.indexOf(k), pick);
+                    else
+                        marker.onclick = () => {
+                            if (t.morph) {
+                                void openMorph(editor, "object", t);
                                 return;
-                            const bounds = lane.getBoundingClientRect();
-                            const pos = (e.clientX - bounds.left) / bounds.width;
-                            moved = true;
-                            marker.style.left = 100 * Math.max(0, Math.min(1, pos)) + "%";
+                            }
+                            void run(t.id, true);
                         };
-                        marker.onpointerup = () => {
-                            if (moved)
-                                void changeKey(t, k, parseFloat(marker.style.left) * nMax() / 100);
-                            window.setTimeout(() => { moved = false; }, 0);
-                        };
-                        marker.onpointercancel = () => { moved = false; rows(); };
-                    }
                     lane.append(marker);
                 }
                 effects.get(label).append(row);
             }
         }
+        keys.prune();
     }
     const nMax = () => Number(scrub.max);
+    const pathTrack = (id) => tracks().find(x => x.target_id === id && x.effect === "path" && x.property === "path_x");
+    const pathIds = (id) => tracks().filter(x => x.target_id === id && x.effect === "path").map(x => x.id).join(",");
+    const route = (id) => pointsOf(tracks(), id, editor.model.scene.canvas);
+    /** When a waypoint is reached, in slide seconds. */
+    function arrival(id, leg) {
+        const track = pathTrack(id), { points, options } = route(id), l = legsOf(points, options).find(x => x.index === leg && !x.back);
+        return track && l ? round(start(track) + l.end) : 0;
+    }
+    /** Change the route through the path operation, so x, y and turning always move together. */
+    async function reroute(id, change) {
+        const { points, options } = route(id), next = change(points.map(p => ({ ...p })), options);
+        if (typeof next === "string") {
+            rows();
+            return msg(next);
+        }
+        await editor.edit([{ op: "set_motion_path", slide_id: editor.model.slide.id, element_id: id, points: next, ...options }]);
+    }
+    function movePathKey(id, leg, when) {
+        const track = pathTrack(id);
+        if (!track)
+            return;
+        void reroute(id, (points, options) => {
+            const l = legsOf(points, options).find(x => x.index === leg && !x.back);
+            const seconds = round(when - start(track) - l.start);
+            if (seconds < .05)
+                return "A point needs at least 0.05 s after the one before it.";
+            points[leg].duration = seconds;
+            return points;
+        });
+    }
+    function pathRow(item, t) {
+        const info = pathInfo[item.id], { points, options } = route(item.id);
+        const row = h("div", { class: "time-track" });
+        const play = h("button", { text: "Path" + (info && !info.ok ? " ⚠" : ""), type: "button",
+            title: info && !info.ok ? "Out of step, so its keys are not editable here: " + info.problem + ". Convert it to keyframes to edit it." : "Preview the motion path · its keys are the waypoints" });
+        play.onclick = () => void run(pathIds(item.id), true);
+        const lane = h("div", { class: "key-lane" });
+        row.append(play, lane);
+        const legs = info && !info.ok ? [] : legsOf(points, options);
+        for (const l of legs) {
+            const when = round(start(t) + l.end), name = l.back ? "Path return " + (l.index + 1) : "Path point " + (l.index + 1);
+            const marker = h("button", { class: "time-key path-key" + (l.back ? " back" : ""), type: "button", title: name + " · " + when + " s",
+                attrs: { "aria-label": name + " at " + when + " seconds" }, css: { left: (100 * when / Number(scrub.max)) + "%" } });
+            marker.onclick = () => {
+                if (moved) {
+                    moved = false;
+                    return;
+                }
+                vertex.finish();
+                editor.select([item.id]);
+                editor.paintSelection();
+                pathSel = l.back ? undefined : { id: item.id, leg: l.index };
+                void seek(when, true);
+            };
+            if (!l.back) {
+                marker.onpointerdown = e => { moved = false; marker.setPointerCapture(e.pointerId); };
+                marker.onpointermove = e => {
+                    if (!marker.hasPointerCapture(e.pointerId))
+                        return;
+                    const bounds = lane.getBoundingClientRect();
+                    moved = true;
+                    marker.style.left = 100 * Math.max(0, Math.min(1, (e.clientX - bounds.left) / bounds.width)) + "%";
+                };
+                marker.onpointerup = () => {
+                    if (moved) {
+                        pathSel = { id: item.id, leg: l.index };
+                        movePathKey(item.id, l.index, parseFloat(marker.style.left) * nMax() / 100);
+                    }
+                    window.setTimeout(() => { moved = false; }, 0);
+                };
+                marker.onpointercancel = () => { moved = false; rows(); };
+            }
+            lane.append(marker);
+        }
+        return row;
+    }
     const endpoint = () => "/previews/" + editor.model.slide.id + "/motion";
     async function seek(t, sync = false) {
         stop();
@@ -243,6 +341,8 @@ export function timeline(editor, finish, stopFX, handles) {
                 return;
             starts = result.starts;
             duration = result.duration;
+            core = result.core || [];
+            pathInfo = result.paths || {};
             position(time);
             draw(result.frame);
             controls(sync);
@@ -263,12 +363,19 @@ export function timeline(editor, finish, stopFX, handles) {
             const data = await editor.api.get(endpoint(), { ...editor.version(), track, reduce: $("reduce").checked });
             if (token !== seq || !open())
                 return;
-            const begin = performance.now(), from = restart || time >= data.duration ? 0 : time;
+            let begin = performance.now(), from = restart || time >= data.duration ? 0 : time;
+            const loop = keys.loop();
+            if (loop && loop.to > loop.from + .05)
+                from = Math.max(loop.from, Math.min(time, loop.to)); // loop a range: start inside it
             playing = true;
             let last = -1;
             const tick = (now) => {
                 if (token !== seq)
                     return;
+                if (loop && loop.to > loop.from + .05 && from + (now - begin) / 1000 >= Math.min(loop.to, data.duration)) {
+                    begin = now;
+                    from = loop.from;
+                }
                 const t = Math.max(0, Math.min(from + (now - begin) / 1000, data.duration));
                 const i = Math.min(data.frames.length - 1, Math.floor(t / data.step + 1e-8));
                 if (i !== last) {
@@ -276,7 +383,7 @@ export function timeline(editor, finish, stopFX, handles) {
                     draw(data.frames[i]);
                     last = i;
                 }
-                if (t < data.duration)
+                if (t < data.duration || (loop && loop.to > loop.from + .05))
                     raf = requestAnimationFrame(tick);
                 else {
                     playing = false;
@@ -377,19 +484,42 @@ export function timeline(editor, finish, stopFX, handles) {
     }
     async function apply(values) {
         try {
-            const changes = operations(values);
+            const changes = operations(values), item = single(), before = editor.model.revision;
             draft = "";
-            await editor.edit(changes);
+            const work = editor.edit(changes);
+            if (item)
+                for (const p of Object.keys(values))
+                    void editor.draft.applied("keyframe:" + item.id + ":" + p, before, work); // the key is in the document now
+            await work;
         }
         catch (e) {
             msg(String(e));
         }
     }
+    /** A key value being typed is kept on disk until it is set, so a crash does not lose it. */
+    function keepKey() {
+        const item = single(), p = prop.value, slideId = editor.model.slide.id;
+        if (!item || !open() || p === "geometry")
+            return;
+        editor.draft.put("keyframe:" + item.id + ":" + p, () => {
+            if (single()?.id !== item.id || prop.value !== p)
+                return null;
+            const value = p === "font_family" || p.endsWith("color") ? key.value : ["strike", "italic", "underline"].includes(p) ? ["yes", "true", "1", "on"].includes(key.value.toLowerCase()) : key.valueAsNumber;
+            if (typeof value === "number" && !Number.isFinite(value))
+                return null;
+            try {
+                return { kind: "keyframe", slide: slideId, ops: operations({ [p]: value }), summary: "Keyframe " + p.replaceAll("_", " ") + " of “" + item.name + "” at " + time + " s" };
+            }
+            catch {
+                return null;
+            }
+        });
+    }
     /** Convert ordinary canvas gestures and inspector edits to keys before the transaction is sent. */
     function capture(ops) {
         if (!recording() || !ops.length || ops.some(o => o.op === "set_animation_sequence"))
             return ops;
-        const c = command(), item = single();
+        const c = source(), item = single();
         if (!c || !item)
             throw Error("Select one object to edit keyframes.");
         const values = {};
@@ -479,14 +609,40 @@ export function timeline(editor, finish, stopFX, handles) {
         const track = find(prop.value), when = $("timeNew").valueAsNumber;
         if (!Number.isFinite(when))
             return msg("Enter a new time in seconds.");
+        if (keys.selected())
+            return void keys.moveTo(when); // the selected keys move together, the earliest to this time
+        if (pathSel)
+            return movePathKey(pathSel.id, pathSel.leg, when);
         void changeKey(track, selected(track), when);
     };
     $("timeDuplicate").onclick = () => {
+        if (keys.selected())
+            return void keys.duplicate();
         const t = find(prop.value), k = selected(t);
         const next = t.keyframes.find(f => f.offset > k.offset) || t.keyframes.at(-2);
         void changeKey(t, k, (at(t, k) + at(t, next)) / 2, true);
     };
-    $("timeDelete").onclick = () => { const t = find(prop.value); void changeKey(t, selected(t)); };
+    $("timeDelete").onclick = () => {
+        if (keys.selected() && !pathSel)
+            return void keys.remove();
+        if (pathSel) {
+            const { id, leg } = pathSel;
+            pathSel = undefined;
+            return void reroute(id, points => points.filter((_, i) => i !== leg)); // the last point removes the path
+        }
+        const t = find(prop.value);
+        void changeKey(t, selected(t));
+    };
+    $("timePath").onclick = () => editPath();
+    const convert = (op) => {
+        const item = single();
+        if (!item)
+            return;
+        pathSel = undefined;
+        void editor.edit([{ op, slide_id: editor.model.slide.id, element_id: item.id }]);
+    };
+    $("timeConvert").onclick = () => convert("convert_path_to_keyframes");
+    $("timeToPath").onclick = () => convert("convert_keyframes_to_path");
     $("timeApply").onclick = () => {
         const list = structuredClone(tracks()), t = list.find(t => t.id === find(prop.value)?.id);
         if (!t)
@@ -500,8 +656,9 @@ export function timeline(editor, finish, stopFX, handles) {
         void editor.edit([sequence(list)]);
     };
     $("timeSingle").onclick = () => void run(find(prop.value)?.id, true);
-    $("timePlay").onclick = () => void run();
-    $("timeRestart").onclick = () => void run(undefined, true);
+    const mine = () => { const id = single()?.id; return id ? tracks().filter(t => t.target_id === id).map(t => t.id).join(",") : undefined; };
+    $("timePlay").onclick = () => void run($("isolateObj").checked ? mine() : undefined);
+    $("timeRestart").onclick = () => void run($("isolateObj").checked ? mine() : undefined, true);
     $("timePause").onclick = () => { stop(); controls(); };
     $("timeStop").onclick = () => { reset(); editor.redraw(); controls(); };
     $("timeClose").onclick = hide;
@@ -543,6 +700,7 @@ export function timeline(editor, finish, stopFX, handles) {
         curve();
     };
     graph.onpointercancel = graph.onpointerup = () => { handle = -1; };
+    keys = keyTools(editor, { tracks, start, time: () => time, max: nMax, seek, rows, msg, single, position });
     function view() { return { timeline: open(), time, timeZoom: n("timeZoom") }; }
     function restore(v) {
         $("timeZoom").value = String(v.timeZoom || 1);

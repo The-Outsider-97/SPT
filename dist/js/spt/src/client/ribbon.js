@@ -22,27 +22,34 @@ export function ribbon(root) {
         const box = h("div", { class: "ribbon-more", attrs: { role: "group", "aria-label": "More commands" } });
         box.hidden = true;
         const slot = h("div", { class: "ribbon-group more-group" }, h("div", { class: "ribbon-controls" }, button), h("span", { class: "ribbon-label", text: "" }));
-        const open = (value) => {
+        /** Open or close the tray. `aria-expanded` always says what the tray is; `enter` moves focus to its first command. */
+        const open = (value, enter = false) => {
             box.hidden = !value;
             button.setAttribute("aria-expanded", String(value));
-            if (value) {
-                const edge = panel.getBoundingClientRect();
-                box.style.top = edge.bottom + "px";
-                box.style.right = Math.max(0, window.innerWidth - edge.right) + "px";
+            if (!value)
+                return;
+            const edge = panel.getBoundingClientRect();
+            box.style.top = edge.bottom + "px";
+            box.style.right = Math.max(0, window.innerWidth - edge.right) + "px";
+            if (enter)
                 box.querySelector("button, input, select")?.focus();
-            }
         };
-        button.onclick = () => open(box.hasAttribute("hidden"));
-        box.addEventListener("keydown", (event) => { if (event.key === "Escape") {
+        button.onclick = () => open(box.hasAttribute("hidden"), true);
+        // Escape closes the tray from the button as well as from inside it, and hands focus back to the button.
+        document.addEventListener("keydown", (event) => {
+            if (event.key !== "Escape" || box.hasAttribute("hidden"))
+                return;
+            const inside = box.contains(document.activeElement) || document.activeElement === button;
+            if (!inside)
+                return;
             open(false);
             button.focus();
-        } });
+        });
         document.addEventListener("pointerdown", (event) => {
             if (!box.hasAttribute("hidden") && !box.contains(event.target) && !button.contains(event.target))
                 open(false);
         });
-        made = { tray: box, button, moved: [], mark: new Map() };
-        made.slot = slot;
+        made = { tray: box, button, moved: [], mark: new Map(), slot, open };
         document.body.append(box);
         trays.set(panel, made);
         return made;
@@ -57,13 +64,27 @@ export function ribbon(root) {
         }
         made.moved = [];
         made.mark.clear();
-        made.tray.hidden = true;
         made.slot?.remove();
     }
-    /** Lay out `panel` (the one on screen) for the room it has. */
+    /** Lay out `panel` (the one on screen) for the room it has, keeping the tray's open state and the focus where they were:
+     *  moving groups in and out of the tray would otherwise drop focus and leave `aria-expanded` saying the wrong thing. */
     function fit(panel) {
         if (panel.hidden || !panel.clientWidth)
             return;
+        const before = trays.get(panel);
+        const wasOpen = !!before && !before.tray.hidden;
+        const focused = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
+        layout(panel);
+        const made = trays.get(panel);
+        if (made)
+            made.open(wasOpen && made.moved.length > 0);
+        if (focused && focused.isConnected && document.activeElement !== focused && (!document.activeElement || document.activeElement === document.body)) {
+            focused.focus({ preventScroll: true });
+            if (document.activeElement !== focused && made)
+                made.button.focus({ preventScroll: true }); // it went into a closed tray
+        }
+    }
+    function layout(panel) {
         restore(panel);
         panel.classList.remove("compact");
         if (!over(panel))
@@ -96,7 +117,17 @@ export function ribbon(root) {
     watch.observe(root);
     window.addEventListener("resize", all);
     for (const panel of panels)
-        new MutationObserver(all).observe(panel, { attributes: true, attributeFilter: ["hidden"] });
+        new MutationObserver(() => {
+            // Another tab was chosen: a tray left open would float over it, so it closes and focus returns to the tab that was chosen.
+            const made = trays.get(panel);
+            if (panel.hidden && made && !made.tray.hidden) {
+                const had = made.tray.contains(document.activeElement);
+                made.open(false);
+                if (had)
+                    root.querySelector('[role="tab"][aria-selected="true"], .ribbon-tab[aria-selected="true"]')?.focus({ preventScroll: true });
+            }
+            all();
+        }).observe(panel, { attributes: true, attributeFilter: ["hidden"] });
     // Groups moved back to the ribbon lose their tray style.
     const clean = new MutationObserver(() => { for (const g of root.querySelectorAll(".ribbon-group.in-tray"))
         if (!g.closest(".ribbon-more"))

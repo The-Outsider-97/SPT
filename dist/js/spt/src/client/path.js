@@ -14,6 +14,16 @@ export const EASINGS = [
     ["back-out", "Overshoot, then settle"], ["back-in", "Wind up first"], ["bounce-out", "Bounce at the end"], ["elastic-out", "Spring at the end"],
 ];
 const DEFAULTS = { trigger: "on-click", delay: 0, shape: "straight", orient: "keep", face: 0, back: false, repeat: 1 };
+/** The legs in the order they are travelled (as `_legs` in spt_motion.py), with when each starts and arrives, in seconds into one run. */
+export function legsOf(points, options) {
+    let list = points.map((p, index) => ({ index, back: false, seconds: p.duration, wait: p.wait || 0 }));
+    if (options.back)
+        list = list.concat(points.map((p, index) => ({ index, back: true, seconds: p.duration, wait: 0 })).reverse());
+    if (options.reverse)
+        list = list.reverse().map((l) => ({ ...l, back: !l.back }));
+    let now = 0;
+    return list.map((l) => { const start = now; now += l.seconds; const end = now; now += l.wait; return { index: l.index, back: l.back, start, end }; });
+}
 /** The path an object already has, as points. */
 export function pointsOf(tracks, id, canvas) {
     const mine = tracks.filter((t) => t.target_id === id && t.effect === "path");

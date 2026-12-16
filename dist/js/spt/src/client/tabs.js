@@ -241,7 +241,7 @@ export function documentTabs(editor, hooks) {
             const state = cached.get(sid);
             if (state)
                 state.tab = updated;
-            editor.message((dest || t.save.destination ? "Saved " : "Download started · ") + name);
+            editor.message((dest || t.save.destination ? "File saved · " : "Download started · ") + name);
             return true;
         }
         catch (e) {
@@ -402,13 +402,15 @@ export function documentTabs(editor, hooks) {
         void fetch("/api/workspace", { method: "POST", keepalive: true, headers: { "X-SLAI-Spt": "1", "Content-Type": "application/json" },
             body: JSON.stringify({ generation: current(), view: hooks.capture() }) }).catch(() => { });
     });
+    let launched = false;
     async function start() {
         const layout = await root.get("/workspace");
+        launched = Boolean(layout.launched);
         sync(layout);
         await mount(layout.active);
         return layout.warnings.join(" ");
     }
-    return { start, record, save, saveAll, dirty, create, open, reopen, adopt, schedule, active: selected,
+    return { start, record, save, saveAll, dirty, create, open, reopen, adopt, schedule, select, launched: () => launched, active: selected,
         typing(value) { if (value !== typing) {
             typing = value;
             paint();

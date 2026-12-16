@@ -1,6 +1,6 @@
 /** The Templates tab of the left panel, the Layout menu, and the bar shown while a template itself is being edited.
  *  The server owns the templates (built-in designs, My Templates, applying them); this file only shows and asks. */
-import { confirmDialog, glyph, h, openDialog, openMenu, promptDialog, saveBlob, toast } from "./kit.js";
+import { ApiError, confirmDialog, glyph, h, openDialog, openMenu, promptDialog, saveBlob, toast } from "./kit.js";
 import { display } from "./scene.js";
 const ROLES = {
     title: "Title slide", section: "Section divider", content: "Title and content", "two-column": "Two columns", "text-image": "Text and picture",
@@ -101,11 +101,15 @@ export function templates(editor, deps) {
         return node;
     }
     /* ------------------------------------------------------------ the list */
+    let listing = 0; // numbers the list requests: an answer to an older one never replaces a newer one
     async function refresh() {
         const q = ($("tplSearch").value || "").trim();
         const category = $("tplCategory").value;
+        const mine = ++listing;
         try {
             const data = await editor.api.get("/templates", { q, category });
+            if (mine !== listing)
+                return;
             cards = data.templates;
             loaded = true;
             const pick = $("tplCategory");
@@ -119,7 +123,8 @@ export function templates(editor, deps) {
             paint();
         }
         catch (e) {
-            editor.message(e instanceof Error ? e.message : String(e), true);
+            if (mine === listing)
+                editor.message(e instanceof Error ? e.message : String(e), true);
         }
     }
     function paint() {
@@ -257,13 +262,16 @@ export function templates(editor, deps) {
         const notes = h("ul", { class: "tpl-notes" });
         const summary = h("p", { class: "muted" });
         let ticket = 0;
+        let shown = ""; // the template version the preview on screen was made from; Apply sends it, so a changed template is refused
         async function look() {
             const mine = ++ticket;
+            shown = "";
             summary.textContent = "Checking…";
             try {
                 const result = await editor.api.post("/templates/apply", body({ template: card.id, scope, preview: true }));
                 if (mine !== ticket)
                     return;
+                shown = result.template.digest;
                 summary.textContent = scope === "theme" ? "Only the colours and fonts change." : `${result.slides} slide${result.slides === 1 ? "" : "s"} will change layout. Words, pictures, notes and animations stay.` + (result.scenes.length < result.slides ? ` Previewing the first ${result.scenes.length}.` : "");
                 preview.replaceChildren(...result.scenes.map((row) => {
                     const node = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -291,11 +299,26 @@ export function templates(editor, deps) {
             body: h("div", { class: "tpl-dialog" }, option("all", "Whole deck", "Every slide takes the layout that matches its role. A slide’s own moves and edits are kept."), option("theme", "Colours and fonts only", "The look changes; every slide keeps its layout."), summary, preview, notes, h("small", { class: "muted", text: "You can undo this with one Undo." })),
             actions: [{
                     label: "Apply", kind: "primary", run: async () => {
+                        if (!shown) {
+                            editor.message("Wait for the preview to finish, then apply.", true);
+                            return undefined;
+                        }
+                        let applied = false;
                         await editor.enqueue(async () => {
-                            const next = await editor.api.post("/templates/apply", body({ template: card.id, scope }));
-                            editor.render(next);
-                            editor.message(next.warnings?.length ? next.warnings.join(" ") : `Applied ${card.name}`);
+                            try {
+                                const next = await editor.api.post("/templates/apply", body({ template: card.id, scope, template_digest: shown }));
+                                editor.render(next);
+                                editor.message(next.warnings?.length ? next.warnings.join(" ") : `Applied ${card.name}`);
+                                applied = true;
+                            }
+                            catch (e) {
+                                if (e instanceof ApiError && e.code === "conflict")
+                                    void look(); // the template moved on: show the new preview, apply nothing
+                                throw e;
+                            }
                         });
+                        if (!applied)
+                            return undefined; // the dialog stays open on whatever went wrong
                         return true;
                     },
                 }],
@@ -325,11 +348,22 @@ export function templates(editor, deps) {
                             name.focus();
                             return undefined;
                         }
-                        const result = await editor.api.post("/templates/save", {
-                            ...editor.version(), name: name.value.trim(), description: note.value, category: category.value,
-                            ...(editing && copy.checked ? { as_new: true } : {}),
-                            ...(!editing && only.checked ? { slide_ids: picks } : {}),
-                        });
+                        let result;
+                        try {
+                            result = await editor.api.post("/templates/save", {
+                                ...editor.version(), name: name.value.trim(), description: note.value, category: category.value,
+                                ...(editing && copy.checked ? { as_new: true } : {}),
+                                ...(!editing && only.checked ? { slide_ids: picks } : {}),
+                            });
+                        }
+                        catch (e) {
+                            if (e instanceof ApiError && e.code === "conflict" && editing && !editing.builtin) {
+                                copy.checked = true; // another window changed or removed it: keep this one as a copy, or close and reopen it
+                                copy.focus();
+                                throw new Error(`${e.message} “Save as a new template” is now ticked so your work is kept as a copy; close this and reopen the template to take the other change instead.`);
+                            }
+                            throw e;
+                        }
                         toast(`Saved ${result.template.name}` + (result.warnings.length ? ". " + result.warnings.join(" ") : ""));
                         selected = result.template.id;
                         await refresh();
