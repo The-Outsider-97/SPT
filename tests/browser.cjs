@@ -44,8 +44,8 @@ const [url,root,stage]=process.argv.slice(2);
     }
     const message=async value=>await page.waitForFunction(([selector,value])=>document.querySelector(selector)?.textContent===value,[feedback,value]);
     await message("Count changed.");
-    assert.equal(await page.getByRole("link",{name:"Entry increments count",exact:true}).count(),0);
-    await page.getByRole("link",{name:"Increment count",exact:true}).press("Enter");
+    assert.equal(await page.locator("#screen .show-link").filter({hasText:"Entry increments count"}).count(),0);
+    await page.getByRole("button",{name:"Increment count",exact:true}).press("Enter");
     await page.waitForFunction(()=>[...document.querySelectorAll("#screen [data-object]")].some(n=>n.textContent.trim()==="2"));
     const next=()=>live?$('[data-control="next"]').click():click("next");
     await next();
@@ -69,18 +69,20 @@ const [url,root,stage]=process.argv.slice(2);
     await page.emulateMedia({reducedMotion:"reduce"});
     await page.goto(require("node:url").pathToFileURL(path.join(root,stage.replace("-web",".html"))).href);
     await click("start");
-    const activate=name=>page.getByRole("link",{name,exact:true}).press("Enter");
+    const activate=name=>page.getByRole("button",{name,exact:true}).press("Enter");
     if(stage==="quiz-web"){
       await activate("See explanation");
       await page.waitForFunction(()=>document.querySelector("#interactionFeedback").textContent==="Answer first.");
       await activate("Mutable default");
       await page.waitForFunction(()=>document.querySelector("#interactionFeedback").textContent==="Try again.");
+      assert.equal(await page.evaluate(()=>document.activeElement.getAttribute("aria-label")),"Mutable default");
       await activate("Dataset snapshot");
       await page.waitForFunction(()=>document.querySelector("#screen").textContent.includes("Answer recorded."));
       await activate("Dataset snapshot");
       await page.waitForFunction(()=>document.querySelector("#interactionFeedback").textContent==="Already answered.");
       await activate("See explanation");
       await page.waitForFunction(()=>document.querySelector("#screen").textContent.includes("Why a snapshot?"));
+      assert.equal(await page.evaluate(()=>document.activeElement.id),"screen");
       await activate("Return to question");
       await page.waitForFunction(()=>document.querySelector("#screen").textContent.includes("Answer recorded."));
     }else{
