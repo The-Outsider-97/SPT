@@ -382,6 +382,18 @@ export function resizeNode(node, command, bounds) {
     else
         node.querySelector(":scope > [data-body]")?.replaceWith(body(sized));
 }
+/** Replace a presentation frame without losing keyboard focus on a surviving action. */
+export function replaceShowFrame(screen, ...children) {
+    const active = screen.ownerDocument.activeElement;
+    const action = active && screen.contains(active) ? active.closest(".show-link[data-object]") : null;
+    const id = action?.getAttribute("data-object");
+    screen.replaceChildren(...children);
+    if (!id) return;
+    const next = screen.querySelector(`.show-link[data-object="${CSS.escape(id)}"]`);
+    if (!next && !screen.hasAttribute("tabindex")) screen.setAttribute("tabindex", "0");
+    (next ?? screen).focus({preventScroll: true});
+}
+
 export function draw(scene, { selection, activate, gridStep } = {}) {
     const { width: cw, height: ch } = scene.canvas;
     const layer = s("g");
@@ -414,7 +426,7 @@ export function draw(scene, { selection, activate, gridStep } = {}) {
         }
         else if (activate && c.action && (c.action.kind !== "sequence" || c.action.trigger === "activate") && opacity > 0) {
             node.classList.add("show-link");
-            node.setAttribute("role", "link");
+            node.setAttribute("role", c.action.kind === "sequence" ? "button" : "link");
             node.setAttribute("tabindex", "0");
             node.setAttribute("aria-label", c.accessibility.alt_text || textOf(c.payload).trim() || (c.action.kind === "return" ? "Return to previous visit" : c.action.kind === "sequence" ? c.name || "Activate interaction" : c.name || "Go to linked slide"));
             node.addEventListener("click", (e) => { e.stopPropagation(); activate(c.id); });
