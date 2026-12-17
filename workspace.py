@@ -219,7 +219,7 @@ class Workspace:
                 (status, after, event, status, after),
             ).rowcount
             if changed != 1:
-                raise Conflict("The assistant audit intent was already resolved.")
+                raise Conflict("The assistant audit intent is not pending or its outcome revision does not match.")
 
     def assistant_history(self, document):
         with self.db() as db:
