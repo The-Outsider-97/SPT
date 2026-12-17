@@ -64,6 +64,21 @@ def layer_deck():
     return doc
 
 
+def dynamic_deck():
+    from src.utils.sgeo import SGEODocument
+    from src.utils.presentation_formats.spt_models import DEFAULT_VIEW
+    doc = layer_deck()
+    first = doc.query_slides()[0]["id"]
+    model = SGEODocument.new("Demonstration assembly")
+    model.add_box(width=2, depth=1, height=3, name="Main body")
+    model.add_box(width=1, depth=1, height=1, center=(2,0,0), name="Side body")
+    eid = doc.add_native_embed(first, "sgeo", model.dumps(),
+        dict(x=550,y=280,width=300,height=240), alt_text="Two-component demonstration model",
+        view={"dynamic3d": DEFAULT_VIEW})
+    doc.apply([dict(op="set_superimposed_layer", element_id=eid, mode="direct")])
+    return doc
+
+
 def run(agents=False):
     with TemporaryDirectory() as tmp:
         root = Path(tmp)
@@ -119,6 +134,12 @@ def run(agents=False):
             (root/"layers.html").write_bytes(share.build(deck,"web",options={},client_dir=app/"dist")[0])
             with serve(root/"layers",deck) as url:
                 for stage in ("layers-web","layers-live"):
+                    subprocess.run(["node",script,url,str(root),stage],check=True,timeout=100)
+        if {"superimposed-layers-v1", "dynamic-model-view-v1"} <= FEATURES:
+            deck = dynamic_deck()
+            (root/"dynamic.html").write_bytes(share.build(deck,"web",options={},client_dir=app/"dist")[0])
+            with serve(root/"dynamic",deck) as url:
+                for stage in ("dynamic-web","dynamic-live"):
                     subprocess.run(["node",script,url,str(root),stage],check=True,timeout=100)
         for stage in ("show", "author", "restart", "web", "review"):
             deck = show if stage == "show" else review_deck() if stage == "review" else None

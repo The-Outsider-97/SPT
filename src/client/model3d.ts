@@ -125,6 +125,19 @@ function render(mesh:Mesh,canvas:HTMLCanvasElement,v:ModelView,view:CameraView,a
   if(!renderer||renderer.gl.isContextLost())renderer=new Renderer();
   return renderer.draw(mesh,canvas,v,view,angle,selected);
 }
+/** Hit-test the actual opaque fragments of the rendered model, not its rectangular viewport.
+ * Loading and failed views consume input so an unavailable asset cannot trigger an unintended slide advance. */
+export function modelViewportHit(canvas:HTMLCanvasElement,x:number,y:number):boolean {
+  if(canvas.dataset.modelReady!=="true")return true;
+  const fo=canvas.closest("foreignObject") as SVGForeignObjectElement|null, matrix=fo?.getScreenCTM(), rect=canvas.getBoundingClientRect();
+  try{
+    const point=matrix?new DOMPoint(x,y).matrixTransform(matrix.inverse()):null;
+    const nx=point&&fo?(point.x-fo.x.baseVal.value)/fo.width.baseVal.value:(x-rect.left)/rect.width;
+    const ny=point&&fo?(point.y-fo.y.baseVal.value)/fo.height.baseVal.value:(y-rect.top)/rect.height;
+    if(!Number.isFinite(nx)||!Number.isFinite(ny)||nx<0||nx>=1||ny<0||ny>=1)return false;
+    return (canvas.getContext("2d")?.getImageData(Math.floor(nx*canvas.width),Math.floor(ny*canvas.height),1,1).data[3]??255)>0;
+  }catch{return true;}
+}
 export function pickPart(mesh:Mesh,mvp:Mat4,x:number,y:number):Part|null {
   const ray=rayThrough(mvp,x,y);if(!ray)return null;
   let best=Infinity,hit:Part|null=null;
@@ -174,7 +187,7 @@ export function mountModel(id:string,url:string,config:ModelView,width:number,he
     const finish=(e:PointerEvent,cancel:boolean)=>{if(drag?.pointer!==e.pointerId)return;const d=drag;drag=null;canvas.style.cursor="grab";if(cancel){last="";draw();return;}e.stopPropagation();if(Math.hypot(e.clientX-d.x,e.clientY-d.y)>4){commit(d.gesture);return;}if(mesh&&mvp){const fo=canvas.closest("foreignObject") as SVGForeignObjectElement|null;const ctm=fo?.getScreenCTM();const r=canvas.getBoundingClientRect();const p=ctm?new DOMPoint(e.clientX,e.clientY).matrixTransform(ctm.inverse()):null;const nx=p?(p.x-(fo?.x.baseVal.value??0))/width:(e.clientX-r.left)/r.width;const ny=p?(p.y-(fo?.y.baseVal.value??0))/height:(e.clientY-r.top)/r.height;const hit=pickPart(mesh,mvp,nx*2-1,1-ny*2);selected=hit?.id??null;status.textContent=hit?"Selected: "+hit.name:(mesh.warnings?.join(" ")||"");draw();}};
     canvas.addEventListener("pointerup",e=>finish(e,false));canvas.addEventListener("pointercancel",e=>finish(e,true));canvas.addEventListener("lostpointercapture",e=>finish(e,true));
     canvas.addEventListener("click",e=>{e.preventDefault();e.stopPropagation();});
-    canvas.addEventListener("wheel",e=>{e.preventDefault();e.stopPropagation();commit({zoom:e.deltaY<0?1.12:1/1.12});},{passive:false});
+    canvas.addEventListener("wheel",e=>{if(!modelViewportHit(canvas,e.clientX,e.clientY))return;e.preventDefault();e.stopPropagation();commit({zoom:e.deltaY<0?1.12:1/1.12});},{passive:false});
     canvas.addEventListener("keydown",e=>{const gestures:Record<string,ModelGesture>={ArrowLeft:{yaw:-10},ArrowRight:{yaw:10},ArrowUp:{pitch:10},ArrowDown:{pitch:-10},"+":{zoom:1.12},"=":{zoom:1.12},"-":{zoom:1/1.12},Home:{reset:true}};const g=gestures[e.key];if(!g)return;e.preventDefault();e.stopPropagation();commit(g);});
   }
   return node;
