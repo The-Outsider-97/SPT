@@ -77,8 +77,9 @@ def probe_operations(names, engine=None) -> list[str]:
     return missing
 
 
-def check_pair(*, engine=None, operations=OPERATIONS, capabilities: Callable[[], dict] | None = None) -> list[Finding]:
+def check_pair(*, engine=None, operations=None, capabilities: Callable[[], dict] | None = None) -> list[Finding]:
     """Findings about the SLAI engine SPT would run on. Errors block start-up; the fix says what to do."""
+    operations = OPERATIONS if operations is None else operations
     try:
         engine = engine or engine_modules()
     except ImportError as exc:
