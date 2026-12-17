@@ -6,9 +6,9 @@ import type { Editor, Op } from "./types.js";
 import type { Variable, Expr, Scalar, ScalarKind, Sequence, Binding, Step, Values } from "./interaction-runtime.js";
 type Dataset = { id: string; name: string; rows: number; columns: {key:string; name:string; type:string}[] };
 type Version = { generation: string; revision: number };
-type Graph = { start: string | null; edges: { from: string; to: string | null; kind: string; action?: string; object?: string }[]; usage: Record<string, {count:number; items: {slide?:string; object?:string; variable?:string; kind:string}[]}> };
-type Rehearsal = { scene: Scene | null; slide_id: string; cue: number; cue_count: number; ended?: boolean; feedback?: string; session_values?: Values; session_names?: Record<string,string>; trace: {event:string; slide:string; sequence:number}[] };
-type EventRecord = { action: "next" | "back" | "activate" | "jump"; target?: string };
+type Graph = { automatic_rules?: {slide:string;object:string;trigger:string;watch?:string}[]; start: string | null; edges: { from: string; to: string | null; kind: string; action?: string; object?: string }[]; usage: Record<string, {count:number; items: {slide?:string; object?:string; variable?:string; kind:string}[]}> };
+type Rehearsal = { interaction_error?: string; automatic_trace?: {number:number;event:string;slide:string;status:string}[]; scene: Scene | null; slide_id: string; cue: number; cue_count: number; ended?: boolean; feedback?: string; session_values?: Values; session_names?: Record<string,string>; trace: {event:string; slide:string; sequence:number}[] };
+type EventRecord = { action: "next" | "back" | "activate" | "jump" | "wait"; target?: string; seconds?: number };
 type Control<T> = { el: HTMLElement; read: () => T };
 
 const control = (options: [string, string][], value: string) => {
@@ -208,12 +208,14 @@ export function interactionTools(editor: Editor) {
       await commit(v,[{op:"set_slide_link",element_id:source.id,target_slide_id:target}]);dialog.close(null);
     }
     const outgoing=new Map<string,Graph["edges"]>();
+    const rules=result.automatic_rules??[], variableNames=new Map(records().map(v=>[v.id,v.name]));
     for(const edge of result.edges){const list=outgoing.get(edge.from);if(list)list.push(edge);else outgoing.set(edge.from,[edge]);}
     function render(){
       const q=search.value.toLowerCase(), visible=nodes.filter(([id,name])=>name.toLowerCase().includes(q)||(outgoing.get(id)??[]).some(e=>(e.kind+" "+(names.get(e.to??"")??"")).toLowerCase().includes(q)));
       list.replaceChildren(...visible.slice(0,200).map(([id,name])=>h("div",{class:"interaction-node",on:{dragover:e=>{if(source)e.preventDefault();},drop:e=>{e.preventDefault();if(source&&e.dataTransfer?.getData("text/plain")===source.id)void connect(id).catch(error=>editor.message(String(error),true));}}},
         h("div",{class:"row"},button(name,()=>{dialog.close(null);void editor.switchTo(id);}),source?button("Connect",()=>{void connect(id).catch(error=>editor.message(String(error),true));}):null),
-        ...(outgoing.get(id)??[]).slice(0,200).map(e=>h("div",{class:"interaction-edge"},h("span",{class:"muted",text:e.kind+" → "}),e.to?button(names.get(e.to)??e.to,()=>{dialog.close(null);void editor.switchTo(e.to!);}):h("span",{text:"Previous visit"}))))),
+        ...(outgoing.get(id)??[]).slice(0,200).map(e=>h("div",{class:"interaction-edge"},h("span",{class:"muted",text:e.kind+" → "}),e.to?button(names.get(e.to)??e.to,()=>{dialog.close(null);void editor.switchTo(e.to!);}):h("span",{text:"Previous visit"}))),
+        ...rules.filter(rule=>rule.slide===id).map(rule=>h("div",{class:"interaction-edge",text:"Automatic · "+rule.trigger.replaceAll("_"," ")+(rule.watch?" · "+(variableNames.get(rule.watch)??rule.watch):"")})))),
         visible.length>200?note("First 200 matching slides. Filter to see the rest."):null);
     }
     search.oninput=render;render();
@@ -223,7 +225,7 @@ export function interactionTools(editor: Editor) {
     const v=version(), origin=editor.model.slide.id, events: EventRecord[]=[], screen=s("svg",{attrs:{role:"group","aria-label":"Rehearsal slide",width:"100%"}}), status=h("p",{attrs:{role:"status"}}), trace=h("pre",{class:"interaction-trace"}), values=h("pre",{class:"interaction-trace"});
     let busy=false;
     const dialog=openDialog({title:"Isolated interaction rehearsal",size:"wide",body:[note("Reduced-motion deterministic replay. No live-show or document changes."),screen,
-      h("div",{class:"row"},button("Back",()=>void run({action:"back"})),button("Next",()=>void run({action:"next"})),button("Reset",()=>{if(!busy){events.length=0;void run();}})),status,h("h3",{text:"Session values"}),values,h("h3",{text:"Event trace"}),trace],noCancel:true,actions:[{label:"Close",run:()=>null}]});
+      h("div",{class:"row"},button("Back",()=>void run({action:"back"})),button("Next",()=>void run({action:"next"})),button("Wait 1s",()=>void run({action:"wait",seconds:1})),button("Reset",()=>{if(!busy){events.length=0;void run();}})),status,h("h3",{text:"Session values"}),values,h("h3",{text:"Event trace"}),trace],noCancel:true,actions:[{label:"Close",run:()=>null}]});
     const names=new Map(slides());
     async function run(event?: EventRecord){
       if(busy||!dialog.el.isConnected)return;
@@ -236,9 +238,9 @@ export function interactionTools(editor: Editor) {
         if(event)events.push(event);
         screen.replaceChildren();
         if(frame.scene){screen.setAttribute("viewBox","0 0 "+frame.scene.canvas.width+" "+frame.scene.canvas.height);screen.append(draw(frame.scene,{activate:id=>void run({action:"activate",target:id})}));}
-        status.textContent=(frame.ended?"End":names.get(frame.slide_id)??frame.slide_id)+" · Cue "+frame.cue+"/"+frame.cue_count+(frame.feedback?" · "+frame.feedback:"");
+        status.textContent=(frame.ended?"End":names.get(frame.slide_id)??frame.slide_id)+" · Cue "+frame.cue+"/"+frame.cue_count+(frame.feedback?" · "+frame.feedback:"")+(frame.interaction_error?" · Automatic interaction: "+frame.interaction_error:"");
         values.textContent=Object.entries(frame.session_values??{}).map(([key,value])=>(frame.session_names?.[key]??key)+": "+String(value)).join("\n");
-        trace.textContent=frame.trace.map(t=>t.sequence+" "+t.event+" → "+(names.get(t.slide)??t.slide)).join("\n");
+        trace.textContent=[...frame.trace.map(t=>t.sequence+" "+t.event+" → "+(names.get(t.slide)??t.slide)),...(frame.automatic_trace??[]).map(t=>"Auto "+t.number+" · "+t.event+" · "+t.status+" → "+(names.get(t.slide)??t.slide))].join("\n");
       }catch(e){status.textContent=e instanceof Error?e.message:String(e);}
       finally{busy=false;}
     }

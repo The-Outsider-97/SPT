@@ -957,3 +957,16 @@ loading). The warmed document workflow took 0.5 s for a three-section document. 
 ## Declarative session interactions · 17 December 2026
 
 See [the current qualification ledger and reproduction commands](DECLARATIVE_INTERACTIONS.md#qualification). The earlier results in this document do not qualify this new feature. The paired application and release build remain untested.
+
+
+## Automatic events follow-up
+
+Shared fixture: SLAI tests/presentation_formats/fixtures/spt_automatic_vectors.json.
+Run both native and JS conformance tests on paired checkout, then full build
+and browser gates. The 12 new vectors plus 17 original vectors were executed
+against the committed browser dispatcher (29/29). Native lifecycle, compatibility,
+clock, stale control, and export-loss tests were added but not executed here
+because the execution container cannot resolve github.com to clone the paired
+repositories. Do not treat this result as end-to-end qualification.
+The checked-in JS was synchronized manually; regenerate dist/build.json and
+all dist output with the real TypeScript build. Do not bypass release_check.

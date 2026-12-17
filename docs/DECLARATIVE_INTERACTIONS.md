@@ -50,3 +50,45 @@ python -m applications.spt.release_check
 ```
 
 Do not promote this branch to release readiness before resolving failures and running the paired regression suite. The browser cases exercise the generated quiz/scenario offline; full visual authoring and live dual-screen verification remain required.
+
+
+## Automatic lifecycle events (automatic-interactions-v1)
+
+Select an ordinary object, open Interaction, enable an ordered action and choose
+Pointer/keyboard, On slide entry, On slide departure, On completed cue, or On
+variable change. Variable change requires one watched variable ID; derived
+variables may be watched. The object owns the rule but is not a clickable
+control when an automatic trigger is selected. Its visual visibility does not
+disable the authored rule. Remove the action to disable it.
+
+Automatic rules support set, feedback and dismiss_feedback, conditions and
+alternate lists. Navigate, return and cue are intentionally restricted to
+manual activation: uncontrolled automatic navigation is not supported.
+Rules are evaluated in the slide's stored object ownership order, not DOM
+paint order. At most 32 automatic rules per slide and 16 steps per list.
+Every rule runs at most once in an event batch; watches process net changes
+from each completed action, even when a later action reverts the value. A
+failed automatic batch publishes none of its staged values or feedback.
+Manual action plus watched-variable rules is one atomic batch. Leave and
+enter are independent batches; an error is reported without stranding playback.
+
+Entry runs on start, jump, linear navigation and actual history return.
+Leave runs before moving away and at end of show. A restored visit keeps
+its cue position without replaying prior completion events. A fresh click
+after stepping back may generate a new completion. Only a settled activated
+cue (not initial arrival) emits cue_complete; muted tracks consume no click.
+Advancing away before completion cancels the pending event. Live blanking
+defers event dispatch until unblanked; pause freezes the native animation clock.
+The offline player uses exported segment durations, including reduced-motion
+delays. Offline samples represent settled sequential builds; native overlapping
+rapid clicks remain a qualification concern. No timers run in the editor.
+
+Graph shows automatic rules; rehearsal includes Wait 1s and automatic batch
+trace. The native show trace is presenter-only and bounded to 128 entries.
+Native frame polling does not replay a completed event, and a pending
+automatic completion invalidates stale controls. The HTML player has no
+private presenter surface; it displays a safe error message and logs details
+locally. As with all portable HTML, authored rules and variable definitions
+are embedded, not secret. SPT files declare the required feature; old native
+readers reject them. SVG/PPTX report automatic-event loss explicitly; static
+exports show authored fallback content, never execute automatic rules.

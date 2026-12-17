@@ -59,9 +59,10 @@ def interaction_simulate(app, req):
             if "seconds" in event:
                 raise BadRequest("Only wait events have a duration.")
             clock[0] += 1.0
+            show.frame(presenter=True)
             show.control(event["action"], target=event.get("target"), expected_sequence=show.sequence)
         trace.append({"event": event["action"], "slide": show.slide_id, "sequence": show.sequence})
     frame = show.frame(presenter=True)
     # No notes, assets, agent work, live show mutations or authored changes.
     return {k: frame[k] for k in ("scene", "slide_id", "cue", "cue_count", "ended", "feedback",
-                                   "session_values", "session_names", "interaction_error", "sequence") if k in frame} | {"trace": trace}
+                                   "session_values", "session_names", "interaction_error", "automatic_trace", "sequence") if k in frame} | {"trace": trace}

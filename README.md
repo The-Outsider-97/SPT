@@ -273,3 +273,6 @@ The Assistant rechecks the captured deck generation and revision after admission
 ### Declarative interaction foundations (SPT 03)
 
 See [interaction foundations](docs/INTERACTION_FOUNDATIONS.md) for the paired native history-return action, structural navigation review, example generator, compatibility boundaries and outstanding qualification requirements.
+
+
+Automatic lifecycle rules extend declarative interactions with slide entry/departure, settled cue completion and watched-variable changes. See [Declarative interactions](docs/DECLARATIVE_INTERACTIONS.md) for rule ownership, bounds and compatibility.
