@@ -70,6 +70,8 @@ python -m applications.spt --demo
 
 Use `python -m applications.spt` for a blank deck, or `python -m applications.spt "C:\Projects\review.spt"` to open a file. The editor uses SLAI's shared local server and `jsonschema`. Install Pillow for raster import, thumbnails and conversions. The browser assets ship with the checkout.
 
+SPT runs inside a SLAI checkout and needs a SLAI that has the presentation engine (`src/utils/spt.py`) at a matching contract version. At start-up SPT checks the pair and, when it does not match, stops with a message that says which side to update. `python -m applications.spt --check` runs the same test. Do not use `SLAI-v.2.5` as it stands at `494bbe9`: a merged revert removed the engine from it (restore: SLAI pull request 139).
+
 The Assistant tab uses SLAI agents, so start SPT with SLAI’s own Python environment, from the SLAI folder:
 
 ```powershell
@@ -256,7 +258,7 @@ The older Node suites `applications/spt/tests/browser.py` and `browser.cjs` ran 
 
 ## Release check
 
-`python -m applications.spt.release_check` (add `--quick` to leave out the browser suites, `--json report.json` to keep the report) runs the type check, confirms `dist/` is a fresh compile of the sources, runs the Python suites with their skips listed, and runs the Node suite. It prints the platform, Python, zlib, Node and TypeScript versions it ran on, because a result from one machine is not a result for another. It exits 1 if any gate failed. The package contract is canonical content; the exact compressed bytes of the original release file are checked wherever the runtime's zlib reproduces them.
+`python -m applications.spt.release_check` runs eight gates in order: `pair` (SLAI and SPT agree), `tree` (nothing uncommitted), `types`, `build` (`dist/` is a fresh compile), `tracked` (every file in `dist/` is in git), `python`, `node` and `agents` (the real agents answer). It prints one decision: `ready`, `not_ready` or `incomplete`, and exits 0 only for `ready`; a skipped or missing gate is `incomplete`. `--quick` leaves out the slow gates and can never say `ready`. `--json FILE` keeps a machine-readable report (platform, dependency versions, both SHAs, test counts with skips, commands, durations, a digest of every file in `dist/`) and `--report FILE` a readable one. A result from one machine is not a result for another. The package contract is canonical content; the exact compressed bytes of the original release file are checked wherever the runtime's zlib reproduces them. What is checked, how, and what is not: [docs/PRODUCTION_RELIABILITY.md](docs/PRODUCTION_RELIABILITY.md).
 
 
 ### Assistant trust boundary (SPT 01, first increment)

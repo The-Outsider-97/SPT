@@ -1021,3 +1021,8 @@ The full release gate now fails closed if a required suite is skipped, xfailed, 
 ### Outstanding acceptance evidence
 
 Full app and native regression, browser widths/zoom/DPI, large-deck and large-layer performance, real screen-reader validation, end-to-end presenter/recovery/export and before/after workflow timings remain unqualified. No WCAG conformance or provider cancellation is asserted. Remaining scope includes complete contextual discovery across module-owned actions, issue-filtered navigation, run-level format painting/reusable styles and geometry opt-ins, full inspector mixed-value coverage, timeline/panel expansion beyond the existing tools, and presenter/accessibility refinements as warranted by test results. Existing home, rich text, templates and timeline already have substantial capabilities; do not rebuild them to satisfy a checklist. No human usability results were collected.
+
+
+## SPT 05 · production reliability · 17 December 2026
+
+The checks, their results and what was not tested are in [PRODUCTION_RELIABILITY.md](PRODUCTION_RELIABILITY.md); one recorded run of the release gates is in [RELEASE_EVIDENCE_SPT05.md](RELEASE_EVIDENCE_SPT05.md). In short: the SPT 03/04 client did not compile and the shipped `dist/` was stale (fixed); an intermittent blank text box after save and reopen was reproduced, traced and fixed; malformed edits, a damaged catalog, a NUL byte in a path, and notes in PowerPoint exports by default were fixed; and the pairing, packaging, edit-invariant, recovery, security, agent and export checks were added. No claim of production readiness is made here.
