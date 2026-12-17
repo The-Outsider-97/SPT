@@ -132,7 +132,7 @@ function stepsEditor(seed: Step[], vars: Variable[], slides: [string,string][]):
   return {el:list,read:()=>rows.map(r=>r.read())};
 }
 
-export function interactionTools(editor: Editor) {
+export function interactionTools(editor: Editor, previewSlide: (node: SVGSVGElement, id: string) => void, reviewDeck: () => void) {
   const version=()=>editor.version();
   const current=(v: Version)=>editor.model.generation===v.generation&&editor.model.revision===v.revision;
   const records=()=>structuredClone(editor.model.session_variables??[]);
@@ -200,30 +200,122 @@ export function interactionTools(editor: Editor) {
   }
   async function graph(){
     await editor.edit();
-    const v=version(), result=await editor.api.get<Graph>("/interaction/graph",v), nodes=slides(), names=new Map(nodes), search=h("input",{type:"search",placeholder:"Search slides or links"}), list=h("div",{class:"interaction-list"});
+    const v=version(), result=await editor.api.get<Graph>("/interaction/graph",v), nodes=slides(), names=new Map(nodes), search=h("input",{type:"search",placeholder:"Search slides, links or automatic rules"}), list=h("div",{class:"interaction-list"});
     if(!current(v))throw Error("The presentation changed.");
-    const chosen=editor.chosen(), source=chosen.length===1&&!chosen[0].locked?chosen[0]:undefined;
-    const dialog=openDialog({title:"Navigation graph",size:"wide",body:[note("Linear progression, fixed links, true/false branches and history returns. Choose a slide to open it. Connect from the selected object with a button or drag."),
-      source?h("div",{class:"interaction-node",attrs:{draggable:true},text:"Drag link from "+source.name,on:{dragstart:e=>e.dataTransfer?.setData("text/plain",source.id)}}):null,
-      labelled("Filter",search),list],noCancel:true,actions:[{label:"Close",run:()=>null}]});
-    async function connect(target: string){
-      if(!source)return;
-      if(source.action&&!await confirmDialog({title:"Replace action?",message:"Replace the selected object's activation with a fixed slide link?"}))return;
-      await commit(v,[{op:"set_slide_link",element_id:source.id,target_slide_id:target}]);dialog.close(null);
+    const chosen=editor.chosen(), source=chosen.length===1&&!chosen[0].locked&&chosen[0].kind!=="group"&&!chosen[0].placeholder?chosen[0]:undefined;
+    const outgoing=new Map<string,Graph["edges"]>(), ruleMap=new Map<string,NonNullable<Graph["automatic_rules"]>>();
+    const variableNames=new Map(records().map(v=>[v.id,v.name]));
+    for(const edge of result.edges){const rows=outgoing.get(edge.from)??[];rows.push(edge);outgoing.set(edge.from,rows);}
+    for(const rule of result.automatic_rules??[]){const rows=ruleMap.get(rule.slide)??[];rows.push(rule);ruleMap.set(rule.slide,rows);}
+    const ruleLabel=(rule:NonNullable<Graph["automatic_rules"]>[number])=>"Automatic · "+rule.trigger.replaceAll("_"," ")+(rule.watch?" · "+(variableNames.get(rule.watch)??rule.watch):"");
+    const pageSize=16, graphWidth=640, nodeWidth=290, nodeHeight=76, rowHeight=96, left=12, top=12;
+    let page=0, graphHeight=1;
+    const zoom=h("input",{type:"range",min:60,max:150,step:10,value:"100"});
+    const diagram=s("svg",{attrs:{role:"group","aria-label":"Visual navigation graph",viewBox:"0 0 640 1"}});
+    const diagramStatus=h("p",{class:"muted",attrs:{role:"status"}});
+    const prev=button("Previous graph page",()=>{if(page>0){page--;renderDiagram(matches());}});
+    const next=button("Next graph page",()=>{page++;renderDiagram(matches());});
+    const visual=h("details",{open:true},
+      h("summary",{text:"Visual navigation overview"}),
+      note("Solid thin: linear · solid thick: link · dashed: true · dotted: false · dash-dot: ordered. History returns and off-page edges are counted on each node. Exact connections remain in the list."),
+      h("div",{class:"row"},prev,next,labelled("Graph zoom (%)",zoom)),
+      diagramStatus,h("div",{css:{overflow:"auto","max-height":"58vh"}},diagram));
+    const dialog=openDialog({title:"Navigation graph",size:"wide",body:[
+      note("Select a slide to open it. Connect from the selected object with a button or drag. The visual overview and connection list use the same native graph."),
+      source?h("div",{class:"interaction-node",attrs:{draggable:true},text:"Drag link from "+source.name,on:{dragstart:e=>e.dataTransfer?.setData("application/x-spt-interaction-source",source.id)}}):null,
+      labelled("Filter",search),button("Review navigation and accessibility",()=>{
+        if(!current(v)){editor.message("The presentation changed. Reopen the graph.",true);return;}
+        dialog.close(null);reviewDeck();
+      }),visual,h("h3",{text:"Exact connections"}),list],noCancel:true,actions:[{label:"Close",run:()=>null}]});
+    function openSlide(id:string){
+      if(!current(v)){editor.message("The presentation changed. Reopen the graph.",true);return;}
+      dialog.close(null);void editor.switchTo(id);
     }
-    const outgoing=new Map<string,Graph["edges"]>();
-    const rules=result.automatic_rules??[], variableNames=new Map(records().map(v=>[v.id,v.name]));
-    for(const edge of result.edges){const list=outgoing.get(edge.from);if(list)list.push(edge);else outgoing.set(edge.from,[edge]);}
+    let connecting=false;
+    async function connect(target:string){
+      if(!source||connecting)return;
+      connecting=true;
+      try{
+        if(source.action&&!await confirmDialog({title:"Replace action?",message:"Replace the selected object's activation with a fixed slide link?"}))return;
+        await commit(v,[{op:"set_slide_link",element_id:source.id,target_slide_id:target}]);dialog.close(null);
+      }finally{connecting=false;}
+    }
+    const linkTo=(id:string)=>void connect(id).catch(error=>editor.message(String(error),true));
+    const dropProps=(id:string)=>({
+      dragover:(e:DragEvent)=>{if(source&&e.dataTransfer?.types.includes("application/x-spt-interaction-source"))e.preventDefault();},
+      drop:(e:DragEvent)=>{if(source&&e.dataTransfer?.getData("application/x-spt-interaction-source")===source.id){e.preventDefault();linkTo(id);}}
+    });
+    function matches(){
+      const q=search.value.trim().toLowerCase();
+      return nodes.filter(([id,name])=>name.toLowerCase().includes(q)||
+        (outgoing.get(id)??[]).some(e=>(e.kind+" "+(names.get(e.to??"")??"")).toLowerCase().includes(q))||
+        (ruleMap.get(id)??[]).some(rule=>ruleLabel(rule).toLowerCase().includes(q)));
+    }
+    function scale(){
+      const factor=Number(zoom.value)/100;
+      diagram.setAttribute("width",String(graphWidth*factor));
+      diagram.setAttribute("height",String(graphHeight*factor));
+    }
+    function renderDiagram(visible:[string,string][]){
+      if(!visual.open||!current(v))return;
+      page=Math.max(0,Math.min(page,Math.ceil(visible.length/pageSize)-1));
+      const shown=visible.slice(page*pageSize,(page+1)*pageSize);
+      const positions=new Map(shown.map(([id],i)=>[id,top+i*rowHeight]));
+      const visibleEdges=shown.flatMap(([id])=>(outgoing.get(id)??[]).filter(e=>e.to!==null&&positions.has(e.to)));
+      const marker="arrow-"+crypto.randomUUID();
+      const defs=s("defs",{},s("marker",{attrs:{id:marker,viewBox:"0 0 10 10",refX:9,refY:5,markerWidth:6,markerHeight:6,orient:"auto"}},s("path",{attrs:{d:"M0 0L10 5L0 10Z",fill:"currentColor"}})));
+      const edges=s("g",{attrs:{"aria-hidden":"true"}});
+      const right=left+nodeWidth;
+      visibleEdges.slice(0,160).forEach((edge,i)=>{
+        const from=positions.get(edge.from)!+nodeHeight/2, to=positions.get(edge.to!)!+nodeHeight/2;
+        const lane=right+30+(i%13)*20;
+        const dash=edge.kind==="true"?"8 4":edge.kind==="false"?"2 5":edge.kind==="ordered"?"8 3 2 3":undefined;
+        const d=from===to?`M${right} ${from-12} C${lane} ${from-36} ${lane} ${to+36} ${right} ${to+12}`:
+          `M${right} ${from} C${lane} ${from} ${lane} ${to} ${right} ${to}`;
+        edges.append(s("path",{attrs:{d,fill:"none",stroke:"currentColor","stroke-width":edge.kind==="linear"?1:2,"stroke-dasharray":dash,opacity:edge.kind==="linear"?0.55:0.9,"marker-end":"url(#"+marker+")"}},
+          s("title",{text:edge.kind+" · "+names.get(edge.from)+" → "+names.get(edge.to??"")})));
+      });
+      const thumbnails:{id:string;node:SVGSVGElement}[]=[];
+      const groups=shown.map(([id,name])=>{
+        const y=positions.get(id)!;
+        const thumb=s("svg",{attrs:{x:left+8,y:y+8,width:100,height:56,"aria-hidden":"true","pointer-events":"none"}});
+        thumbnails.push({id,node:thumb});
+        const destinations=outgoing.get(id)??[];
+        const off=destinations.filter(e=>e.to!==null&&!positions.has(e.to)).length, returns=destinations.filter(e=>e.to===null).length;
+        const detail=[id===result.start?"Show start":"",off?off+" off-page":"",returns?returns+" return":"",(ruleMap.get(id)?.length??0)?(ruleMap.get(id)?.length??0)+" auto":""].filter(Boolean).join(" · ");
+        return s("g",{attrs:{role:"button",tabindex:0,"aria-label":"Open "+name,"data-graph-slide":id},css:{cursor:"pointer"},on:{
+          click:()=>openSlide(id),keydown:e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();e.stopPropagation();if(!e.repeat)openSlide(id);}},...dropProps(id)}},
+          s("rect",{attrs:{x:left,y,width:nodeWidth,height:nodeHeight,rx:5,fill:"currentColor","fill-opacity":0.06,stroke:"currentColor","stroke-width":id===result.start?2:1}}),
+          s("rect",{attrs:{x:left+8,y:y+8,width:100,height:56,fill:"none",stroke:"currentColor",opacity:0.3}}),thumb,
+          s("text",{attrs:{x:left+118,y:y+25,fill:"currentColor","font-size":13},text:name.length>26?name.slice(0,25)+"…":name}),
+          s("text",{attrs:{x:left+118,y:y+46,fill:"currentColor","font-size":11},text:detail.length>28?detail.slice(0,27)+"…":detail}),
+          s("title",{text:name+(detail?" · "+detail:"")}));
+      });
+      graphHeight=Math.max(92,top*2+shown.length*rowHeight);
+      diagram.setAttribute("viewBox","0 0 "+graphWidth+" "+graphHeight);
+      diagram.replaceChildren(defs,edges,...groups);
+      scale();
+      for(const {id,node} of thumbnails)previewSlide(node,id);
+      prev.disabled=page===0;next.disabled=(page+1)*pageSize>=visible.length;
+      diagramStatus.textContent=visible.length?
+        "Slides "+(page*pageSize+1)+"–"+(page*pageSize+shown.length)+" of "+visible.length+" matching · "+Math.min(visibleEdges.length,160)+" drawn edges"+(visibleEdges.length>160?" (first 160; see exact connections)":""):
+        "No matching slides.";
+    }
     function render(){
-      const q=search.value.toLowerCase(), visible=nodes.filter(([id,name])=>name.toLowerCase().includes(q)||(outgoing.get(id)??[]).some(e=>(e.kind+" "+(names.get(e.to??"")??"")).toLowerCase().includes(q)));
-      list.replaceChildren(...visible.slice(0,200).map(([id,name])=>h("div",{class:"interaction-node",on:{dragover:e=>{if(source)e.preventDefault();},drop:e=>{e.preventDefault();if(source&&e.dataTransfer?.getData("text/plain")===source.id)void connect(id).catch(error=>editor.message(String(error),true));}}},
-        h("div",{class:"row"},button(name,()=>{dialog.close(null);void editor.switchTo(id);}),source?button("Connect",()=>{void connect(id).catch(error=>editor.message(String(error),true));}):null),
-        ...(outgoing.get(id)??[]).slice(0,200).map(e=>h("div",{class:"interaction-edge"},h("span",{class:"muted",text:e.kind+" → "}),e.to?button(names.get(e.to)??e.to,()=>{dialog.close(null);void editor.switchTo(e.to!);}):h("span",{text:"Previous visit"}))),
-        ...rules.filter(rule=>rule.slide===id).map(rule=>h("div",{class:"interaction-edge",text:"Automatic · "+rule.trigger.replaceAll("_"," ")+(rule.watch?" · "+(variableNames.get(rule.watch)??rule.watch):"")})))),
-        visible.length>200?note("First 200 matching slides. Filter to see the rest."):null);
+      const visible=matches();
+      renderDiagram(visible);
+      list.replaceChildren(...visible.slice(0,200).map(([id,name])=>h("div",{class:"interaction-node",on:dropProps(id)},
+        h("div",{class:"row"},button(name,()=>openSlide(id)),source?button("Connect",()=>linkTo(id)):null),
+        ...(outgoing.get(id)??[]).slice(0,200).map(e=>h("div",{class:"interaction-edge"},h("span",{class:"muted",text:e.kind+" → "}),e.to?button(names.get(e.to)??e.to,()=>openSlide(e.to!)):h("span",{text:"Previous visit"}))),
+        (outgoing.get(id)?.length??0)>200?note("First 200 outgoing connections shown."):null,
+        ...(ruleMap.get(id)??[]).map(rule=>h("div",{class:"interaction-edge",text:ruleLabel(rule)})))),
+        visible.length>200?note("First 200 matching slides in this list. Filter or use the graph pages to inspect the rest."):null);
     }
-    search.oninput=render;render();
+    zoom.oninput=scale;
+    visual.ontoggle=()=>{if(visual.open)renderDiagram(matches());};
+    search.oninput=()=>{page=0;render();};render();
   }
+
   async function rehearse(){
     await editor.edit();
     const v=version(), origin=editor.model.slide.id, events: EventRecord[]=[], screen=s("svg",{attrs:{role:"group","aria-label":"Rehearsal slide",tabindex:"0",width:"100%"}}), status=h("p",{attrs:{role:"status"}}), trace=h("pre",{class:"interaction-trace"}), values=h("pre",{class:"interaction-trace"});
