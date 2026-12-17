@@ -1,3 +1,4 @@
+import { mountModel } from "./model3d.js";
 /** Both screens draw the same compiled native scene. Document strings become text nodes, never markup. */
 import { h, s } from "./kit.js";
 import { boundaries, listLabels, safeLink } from "./textmodel.js";
@@ -248,9 +249,10 @@ function textContent(c) {
         return textLayer(c, c.style);
     return s("g", {}, ...[fade.from, fade.to].map((font_family, i) => s("g", { attrs: { opacity: i ? fade.mix : 1 - fade.mix } }, textLayer(c, { ...c.style, font_family }))));
 }
-function content(c) {
+function content(c, model) {
     const { width, height } = c.bounds;
     const { payload, style } = c;
+  if (c.kind === "sgeo" && payload.view?.dynamic3d && /^sha256-[a-f0-9]{64}$/.test(payload.asset_id)) return foreignBox(width, height, mountModel(c.id, assetSource(payload.asset_id).replace("/images/", "/models/"), payload.view.dynamic3d, width, height, c.accessibility.alt_text || c.name || "3D model", Boolean(c.superimposed), model));
     if (c.morph?.d) {
         const path = s("path", { attrs: { d: c.morph.d, "fill-rule": "evenodd", "data-morph": c.morph.mode,
                 fill: color(style.fill, "none"), stroke: color(style.stroke, "none"), "stroke-width": style.stroke_width ?? 1 } });
@@ -347,9 +349,9 @@ export function tableNode(c) {
     return grid;
 }
 /** An object's content with its opacity, cut to the revealed part. */
-function body(c) {
+function body(c, model) {
     const opacity = Number.isFinite(c.style["opacity"]) ? Math.min(1, Math.max(0, c.style["opacity"])) : 1;
-    let inner = content(c);
+    let inner = content(c, model);
     if (c.reveal) {
         const part = (share, size) => [share < 0 ? size * (1 + share) : 0, size * Math.min(1, Math.abs(share))];
         const [x, width] = part(c.reveal[0], c.bounds.width), [y, height] = part(c.reveal[1], c.bounds.height);
@@ -391,7 +393,7 @@ export function guardShowPointer(root) {
     const listeners = new AbortController();
     const capture = { capture: true, signal: listeners.signal };
     const targetId = (target) => {
-        const node = target instanceof Element ? target.closest(".show-link[data-object]") : null;
+        const node = target instanceof Element ? target.closest(".show-link[data-object],.show-layer[data-object],.show-model[data-object]") : null;
         return node && root.contains(node) ? node.getAttribute("data-object") : null;
     };
     let press = null;
@@ -436,33 +438,58 @@ export function guardShowPointer(root) {
     return () => { listeners.abort(); press = null; };
 }
 
+/** Render static layers outside slide transitions and retain identical DOM. */
+const planeKeys = new WeakMap();
+export function slidePlane(scene) {
+    return {...scene, commands: scene.commands.filter(c => !c.superimposed)};
+}
+export function layerPlane(screen, scene, activate, model) {
+    const commands = scene.commands.filter(c => c.superimposed);
+    if (!commands.length) return null;
+    const key = JSON.stringify([Boolean(activate), Boolean(model), commands]);
+    const prior = screen.querySelector(":scope > [data-superimposed-plane]");
+    if (prior && planeKeys.get(prior) === key) return prior;
+    const plane = draw({...scene, commands}, {background:false, activate, model});
+    plane.setAttribute("data-superimposed-plane", "");
+    planeKeys.set(plane,key);
+    return plane;
+}
+
 /** Replace a presentation frame without losing keyboard focus on a surviving action. */
 export function replaceShowFrame(screen, ...children) {
     const active = screen.ownerDocument.activeElement;
     const action = active && screen.contains(active) ? active.closest(".show-link[data-object]") : null;
     const id = action?.getAttribute("data-object");
-    screen.replaceChildren(...children);
+    const retained = children.find(node => node.parentNode === screen && node instanceof Element && node.hasAttribute("data-superimposed-plane"));
+    if (retained) {
+      for (const child of [...screen.childNodes]) if (child !== retained) child.remove();
+      for (const child of children) if (child !== retained) screen.insertBefore(child, retained);
+    } else screen.replaceChildren(...children);
     if (!id) return;
     const next = screen.querySelector(`.show-link[data-object="${CSS.escape(id)}"]`);
     if (!next && !screen.hasAttribute("tabindex")) screen.setAttribute("tabindex", "0");
     (next ?? screen).focus({preventScroll: true});
 }
 
-export function draw(scene, { selection, activate, gridStep } = {}) {
+export function draw(scene, { selection, activate, gridStep, background = true, model } = {}) {
     const { width: cw, height: ch } = scene.canvas;
     const layer = s("g");
-    layer.append(s("rect", { attrs: { width: cw, height: ch, fill: color(scene.background.fill, "#ffffff") } }));
+    if (background) layer.append(s("rect", { attrs: { width: cw, height: ch, fill: color(scene.background.fill, "#ffffff") } }));
     if (selection && gridStep) {
         layer.append(s("pattern", { attrs: { id: "spt-grid", width: gridStep, height: gridStep, patternUnits: "userSpaceOnUse" } }, s("circle", { attrs: { cx: 1, cy: 1, r: 0.9, fill: "#555" } })), s("rect", { attrs: { width: cw, height: ch, fill: "url(#spt-grid)", opacity: 0.4, "pointer-events": "none" } }));
     }
     for (const c of scene.commands) {
         const { width, height } = c.bounds;
+        if (selection && c.superimposed && c.superimposed.source_slide_id !== scene.slide_id) {
+          layer.append(s("g", { attrs: { transform: place(c, c.bounds), "pointer-events": "none", "data-layer-preview": c.id } }, body(c)));
+          continue;
+        }
         if (c.master) { // template art: shown, but nothing to select or click
             layer.append(s("g", { attrs: { transform: place(c, c.bounds), "pointer-events": "none", "data-master": "" } }, body(c)));
             continue;
         }
         const opacity = Number.isFinite(c.style["opacity"]) ? c.style["opacity"] : 1;
-        const node = s("g", { attrs: { transform: place(c, c.bounds), "data-object": c.id } }, s("rect", { attrs: { width, height, fill: "transparent" } }), body(c));
+        const node = s("g", { attrs: { transform: place(c, c.bounds), "data-object": c.id } }, s("rect", { attrs: { width, height, fill: "transparent" } }), body(c, model));
         if (c.morph?.d) {
             node.setAttribute("role", "img");
             node.setAttribute("aria-label", c.accessibility.alt_text || (c.kind === "text" && textOf(c.payload)) || c.name || "Morphing object");
@@ -478,7 +505,10 @@ export function draw(scene, { selection, activate, gridStep } = {}) {
             if (selection.has(c.id))
                 node.append(s("rect", { attrs: { width, height, class: "selection" } }));
         }
-        else if (activate && c.action && (c.action.kind !== "sequence" || c.action.trigger === "activate") && opacity > 0) {
+        else if (model && c.kind === "sgeo" && c.payload.view?.dynamic3d && opacity > 0) {
+      node.classList.add("show-model");
+      node.addEventListener("click", e => e.stopPropagation());
+    } else if (activate && c.superimposed?.mode !== "click_through" && c.action && (c.action.kind !== "sequence" || c.action.trigger === "activate") && opacity > 0) {
             node.classList.add("show-link");
             node.setAttribute("role", c.action.kind === "sequence" ? "button" : "link");
             node.setAttribute("tabindex", "0");
@@ -492,6 +522,10 @@ export function draw(scene, { selection, activate, gridStep } = {}) {
                 if (!e.repeat)
                     activate(c.id);
             });
+        }
+        else if (activate && c.superimposed?.mode === "direct" && opacity > 0) {
+            node.classList.add("show-layer");
+            node.addEventListener("click", e => e.stopPropagation());
         }
         else
             node.setAttribute("pointer-events", "none");

@@ -1,6 +1,6 @@
 /** The presenter console and the audience window. Both poll the show that the local process is running. */
 import { ApiError, applyAppearance, createClient, normaliseAppearance, s } from "./kit.js";
-import { draw, notesOf, guardShowPointer, replaceShowFrame, setAssetSource } from "./scene.js";
+import { draw, notesOf, guardShowPointer, slidePlane, layerPlane, replaceShowFrame, setAssetSource } from "./scene.js";
 import { transitionFrame } from "./transitions.js";
 const $ = (id) => document.getElementById(id);
 const queryParams = new URLSearchParams(location.search);
@@ -24,6 +24,14 @@ const screen = document.getElementById("screen");
 const showSlides = $("showSlides");
 const view = audience ? "audience" : "presenter";
 let state = null;
+let modelSample = performance.now();
+const modelRuntime = {
+  time: (_, persistent) => (persistent ? state?.dynamic_time ?? 0 : state?.slide_time ?? 0) + (state && !state.paused && !state.blank && !state.ended && !state.idle ? (performance.now()-modelSample)/1000 : 0),
+  view: id => state?.model_views?.[id],
+  change: (id, gesture) => control("model_view", {id, ...gesture}),
+  active: () => !!state && !state.blank && !state.ended && !state.idle,
+  reduced: () => Boolean(state?.reduced_motion) || matchMedia("(prefers-reduced-motion: reduce)").matches,
+};
 let timer;
 let epoch = 0;
 let acting = false;
@@ -93,6 +101,7 @@ const friendly = (e) => (e instanceof ApiError ? e.friendly : e instanceof Error
 const report = (e) => { $(audience ? "endMessage" : "showStatus").textContent = friendly(e); };
 function paint(frame) {
     state = frame;
+  modelSample = performance.now();
     if (frame.idle) {
         hear(frame);
         replaceShowFrame(screen);
@@ -126,14 +135,15 @@ function paint(frame) {
     const box = `0 0 ${w} ${ht}`;
     screen.setAttribute("viewBox", box);
     const contents = s("svg", { attrs: { x: 0, y: 0, width: w, height: ht, viewBox: box, overflow: "hidden" } });
-    const incoming = draw(frame.scene, { activate: (id) => void control("activate", id) });
+    const incoming = draw(slidePlane(frame.scene), { activate: (id) => void control("activate", id), model: modelRuntime });
     if (frame.transition) {
         const { kind, direction, progress } = frame.transition;
-        contents.append(...transitionFrame(incoming, draw(frame.outgoing), kind, direction, progress, w, ht));
+        contents.append(...transitionFrame(incoming, draw(slidePlane(frame.outgoing)), kind, direction, progress, w, ht));
     }
     else
         contents.append(incoming);
-    replaceShowFrame(screen, contents);
+    const overlays = layerPlane(screen, frame.scene, id => void control("activate", id), modelRuntime);
+    replaceShowFrame(screen, contents, ...(overlays ? [overlays] : []));
 }
 function schedule() {
     window.clearTimeout(timer);

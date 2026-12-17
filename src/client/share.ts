@@ -1,3 +1,4 @@
+import { snapshotModelViews } from "./model3d.js";
 /** Sharing a deck, after SLAI Writer's Export: choose a format, a name and where it goes, and print.
  *  PDF and picture copies are drawn here with the editor's own scene code, so they match the screen. */
 import { h, labelled, openDialog, replace, saveBlob, toast } from "./kit.js";
@@ -20,9 +21,10 @@ const dataURL = (blob: Blob): Promise<string> => new Promise((resolve, reject) =
 /** One slide as a PNG or JPEG. The drawing is turned into a stand-alone SVG, so its pictures travel inside it. */
 async function picture(generation:string,scene: Scene, type: string, assets: Map<string, string>): Promise<Blob> {
   for (const command of scene.commands) {
-    const id = ["image", "sdrw"].includes(command.kind) ? (command.payload.asset_id as string) : "";
+    const isModel = command.kind === "sgeo" && !!command.payload.view?.dynamic3d;
+    const id = (isModel || ["image", "sdrw"].includes(command.kind)) ? (command.payload.asset_id as string) : "";
     if (id && !assets.has(id)) {
-      const response = await fetch("/api/docs/"+encodeURIComponent(generation)+"/images/" + id, { credentials: "same-origin" });
+      const response = await fetch("/api/docs/" + encodeURIComponent(generation) + (isModel ? "/models/" : "/images/") + id, { credentials: "same-origin" });
       if (!response.ok) throw Error("A picture on a slide could not be read.");
       assets.set(id, await dataURL(await response.blob()));
     }
@@ -39,6 +41,7 @@ async function picture(generation:string,scene: Scene, type: string, assets: Map
   const prior=setAssetSource((id) => assets.get(id) ?? "");
   try {
     svg.append(css, draw(scene));
+    await snapshotModelViews(svg);
   } finally {
     setAssetSource(prior);
   }

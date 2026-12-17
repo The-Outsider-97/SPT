@@ -171,7 +171,10 @@ function paintSelection() {
     keys.changed();
     button("cropImage").disabled = !crop.target();
     button("motionPath").disabled = !paths.target();
-    button("interactionEdit").disabled = !o || o.locked || o.kind === "group" || Boolean(o.placeholder);
+    button("insertModel").disabled = !model.dynamic_models;
+  button("modelOptions").hidden = !o || o.kind !== "sgeo" || !o.payload.view?.dynamic3d;
+  button("modelOptions").disabled = !o || o.locked;
+  button("interactionEdit").disabled = !o || o.locked || o.kind === "group" || Boolean(o.placeholder);
     if (!o) {
         void dataTools.panel();
         return;
@@ -433,6 +436,39 @@ function present(current, detached = false) {
         location.assign("/present.html");
     });
 }
+
+function insertModel() {
+  const file = h("input", {type:"file", accept:".sgeo,.glb"});
+  const alt = h("input", {type:"text", attrs:{maxlength:2000}});
+  openDialog({title:"Insert 3D model", size:"narrow",
+    body:[labelled("Model (SGEO or lossless GLB)",file),labelled("Description",alt)],
+    actions:[{label:"Insert model",kind:"primary",run:async ()=>{
+      const picked=file.files?.[0]; if(!picked||!alt.value.trim())throw Error("Choose and describe a 3D model.");
+      await edit();
+      const next=await api.upload("/model"+queryString({...version(),slide:model.slide.id,name:picked.name,alt:alt.value.trim()}),picked);
+      resetSelection(next.selected_object?[next.selected_object]:[]);
+      render(next); message(next.warnings?.join(" ")||"3D model inserted");
+      return true;
+    }}]});
+}
+function modelOptions() {
+  const o=chosen()[0]; if(!o||o.locked||!o.payload.view?.dynamic3d)return;
+  const config=o.payload.view.dynamic3d;
+  const auto=h("input",{type:"checkbox"}); auto.checked=config.enabled;
+  const number=(value,min,max,step=1)=>h("input",{type:"number",value:String(value),attrs:{min,max,step}});
+  const choice=(value,choices)=>{const el=h("select",{});el.replaceChildren(...choices.map(k=>new Option(k,k)));el.value=value;return el;};
+  const axis=config.axis.map((n)=>number(n,-1000000,1000000,.01));
+  const speed=number(config.speed,-360,360,.1),range=number(config.range,.01,360,.01),cycles=number(config.cycles,1,1000);
+  const yaw=number(config.yaw,-360,360,.1),pitch=number(config.pitch,-85,85,.1),zoom=number(config.zoom,.25,4,.01);
+  const mode=choice(config.mode,["turntable","orbit"]),loop=choice(config.loop,["continuous","once","finite","ping_pong"]),projection=choice(config.projection,["perspective","orthographic"]);
+  openDialog({title:"3D viewing options",body:[labelled("Automatic rotation",auto),labelled("Rotation mode",mode),labelled("Axis X",axis[0]),labelled("Axis Y",axis[1]),labelled("Axis Z",axis[2]),labelled("Signed degrees per second",speed),labelled("Range in degrees",range),labelled("Loop",loop),labelled("Cycles (finite mode)",cycles),labelled("Projection",projection),labelled("Camera yaw",yaw),labelled("Camera pitch",pitch),labelled("Camera zoom",zoom)],
+    actions:[{label:"Apply",kind:"primary",run:async ()=>{
+      const view={enabled:auto.checked,axis:mode.value==="orbit"?[0,0,1]:axis.map((i)=>i.valueAsNumber),speed:speed.valueAsNumber,range:range.valueAsNumber,mode:mode.value,loop:loop.value,cycles:cycles.valueAsNumber,projection:projection.value,yaw:yaw.valueAsNumber,pitch:pitch.valueAsNumber,zoom:zoom.valueAsNumber};
+      if(![...view.axis,view.speed,view.range,view.cycles,view.yaw,view.pitch,view.zoom].every(Number.isFinite)||!Math.hypot(...view.axis))throw Error("Enter valid numeric 3D viewing settings.");
+      await edit([{op:"update_element",element_id:o.id,updates:{payload:{...o.payload,view:{...o.payload.view,dynamic3d:view}}}}]);return true;
+    }}]});
+}
+
 function insertImage() {
     const file = h("input", { type: "file", id: "imageFile", accept });
     const alt = h("input", { type: "text", id: "imageDescription", attrs: { maxlength: 2000 } });
@@ -708,6 +744,8 @@ on("insertText", () => addObject("text"));
 on("findText", () => finder.show(true));
 on("insertShape", () => void shapesTool.show());
 on("insertImage", insertImage);
+on("insertModel", insertModel);
+on("modelOptions", modelOptions);
 on("arrange", () => arrange({ axis: select("axis").value, mode: select("alignment").value }));
 on("arrangeMenu", () => openMenu($("arrangeMenu"), [
     { label: "Bring to front", icon: "chevron-up", run: () => void arrange({ mode: "front" }) },

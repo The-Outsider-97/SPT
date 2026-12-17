@@ -58,6 +58,26 @@ export function layersPanel(editor: Editor, tree: HTMLElement, controls: { searc
     if (name && name.trim() !== current) await editor.edit([{ op: "update_element", element_id: group ? id : items[0]!.id, updates: { name: name.trim() }, unlock: items.every((o) => o.locked) && !group }]);
   }
 
+  const layerOf = (id: string) => editor.model.superimposed_layers?.find(r => r.element_id === id);
+  function layerActions(item: Item | null) {
+    if (!Array.isArray(editor.model.superimposed_layers) || !item || item.group || item.locked ||
+        item.placeholder || !["text","shape","image","sdrw","table","chart","diagram","sgeo"].includes(item.kind)) return [];
+    if(item.kind==="sgeo"&&!item.payload.view?.dynamic3d)return [];
+    const current = layerOf(item.id);
+    const set = (mode: "direct" | "click_through" | null, slides: string[] | null = null, position?: "front" | "back") =>
+      void editor.edit([{op:"set_superimposed_layer",element_id:item.id,mode,slide_ids:slides,...(position ? {position} : {})}]);
+    return [
+      {label:"Superimpose on entire presentation (direct)",run:()=>set("direct")},
+      {label:"Superimpose on selected slides (direct)",run:()=>set("direct",editor.slidePicks())},
+      {label:"Superimpose as click-through decoration",disabled:!!item.action||item.kind==="sgeo",run:()=>set("click_through")},
+      ...(current ? [
+        {label:"Bring superimposed layer to front",run:()=>set(current.mode,current.slide_ids,"front")},
+        {label:"Send superimposed layer to back",run:()=>set(current.mode,current.slide_ids,"back")},
+        {label:"Remove superimposed policy",run:()=>set(null)}
+      ] : [])
+    ];
+  }
+
   function menuFor(anchorEl: HTMLElement, entry: Entry, item: Item | null): void {
     const items = item ? [item] : entry.items, first = items[0]!;
     const place = (position: "above" | "below", where: "front" | "back") => {
@@ -72,6 +92,7 @@ export function layersPanel(editor: Editor, tree: HTMLElement, controls: { searc
       { label: "Isolate", run: () => { onSelect(items.map((o) => o.id)); setIsolating(true); } },
       "separator",
       { label: "Bring to front", run: () => place("above", "front") },
+      ...layerActions(item),
       { label: "Send to back", run: () => place("below", "back") },
       ...(first.group ? [{ label: "Take out of its group", disabled: !!entry.group && !item, run: () => void editor.edit([{ op: "set_parent", slide_id: slide().id, element_ids: items.map((o) => o.id), parent_id: null }]) } as const] : []),
     ], { label: "Object actions", align: "end" });
@@ -91,7 +112,7 @@ export function layersPanel(editor: Editor, tree: HTMLElement, controls: { searc
         on: { click: (e) => { e.stopPropagation(); if (open) collapsed.add(entry.id); else collapsed.delete(entry.id); render(); } } }, glyph(open ? "chevron-down" : "chevron-right")) : h("span", { class: "layer-gap" }),
       h("span", { class: "layer-kind", text: item ? KIND[item.kind] ?? "·" : "▸▸", attrs: { "aria-hidden": "true" } }),
       h("span", { class: "layer-name", text: (item ? label(item) : entry.name) + (item ? describe(item) : ` · ${entry.items.length} objects`) }),
-      item?.placeholder ? h("span", { class: "layer-tag", text: "placeholder" }) : null,
+      item?.placeholder ? h("span", { class: "layer-tag", text: "placeholder" }) : null, item && layerOf(item.id) ? h("span", { class: "layer-tag", text: "superimposed" }) : null,
       button(shown ? "Shown" : "Hidden", shown ? "Hide on the slide" : "Show on the slide", shown, () => void toggleAll(items, "visible", !shown), " eye"),
       button(editHidden ? "Muted" : "Edit", editHidden ? "Show while editing" : "Hide while editing", editHidden, () => void toggleAll(items, "edit_hidden", !editHidden), " pencil"),
       button(locked ? "Locked" : "Lock", locked ? "Unlock" : "Lock", locked, () => void toggleAll(items, "locked", !locked), " lock"),
@@ -183,6 +204,13 @@ export function layersPanel(editor: Editor, tree: HTMLElement, controls: { searc
         if (!collapsed.has(e.id)) e.items.forEach((o) => rows.push(row(e, o, 1)));
       }
       controls.note.textContent = "";
+    }
+    const remote = editor.model.scene.commands.filter(c => c.superimposed && c.superimposed.source_slide_id !== slide().id);
+    if (remote.length && !q) {
+      rows.push(h("div",{class:"layer-heading",text:"Superimposed from other slides",role:"presentation"}),
+        ...remote.map(c=>h("div",{class:"layer-row template",role:"treeitem",attrs:{"aria-level":1,"aria-label":c.name || c.kind}},
+          h("span",{class:"layer-name",text:c.name || c.kind}),
+          h("button",{type:"button",text:"Edit source",on:{click:()=>void editor.switchTo(c.superimposed!.source_slide_id)}}))));
     }
     const art = editor.model.scene.commands.filter((c) => c.master);
     if (art.length && !q) {

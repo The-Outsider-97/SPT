@@ -46,6 +46,8 @@ export interface Slide extends SlideRef {
 }
 export interface State {
   session_variables?: Variable[];
+  dynamic_models?: boolean;
+  superimposed_layers?: {element_id:string; mode:"direct"|"click_through"; slide_ids:string[]|null}[] | null;
   guides: Guide[]; tab: import("./tabs.js").Tab;
   generation: string; revision: number; title: string; slides: SlideRef[]; history: { undo: boolean; redo: boolean };
   music: Music | null; sounds: Record<string, string>; margins: Margins | null;
