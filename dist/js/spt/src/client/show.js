@@ -1,6 +1,6 @@
 /** The presenter console and the audience window. Both poll the show that the local process is running. */
 import { ApiError, applyAppearance, createClient, normaliseAppearance, s } from "./kit.js";
-import { draw, notesOf, replaceShowFrame, setAssetSource } from "./scene.js";
+import { draw, notesOf, guardShowPointer, replaceShowFrame, setAssetSource } from "./scene.js";
 import { transitionFrame } from "./transitions.js";
 const $ = (id) => document.getElementById(id);
 const queryParams = new URLSearchParams(location.search);
@@ -187,6 +187,7 @@ for (const b of document.querySelectorAll("[data-control]"))
 $("exit").onclick = () => void control("stop");
 $("jump").onclick = () => void control("jump", showSlides.value);
 $("full").onclick = () => void $("stage").requestFullscreen().catch(report);
+guardShowPointer($("stage"));
 $("stage").onclick = () => void control("next");
 $("soundOn").onclick = (e) => { e.stopPropagation(); if (state)
     hear(state); $("soundOn").hidden = true; };

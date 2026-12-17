@@ -382,6 +382,60 @@ export function resizeNode(node, command, bounds) {
     else
         node.querySelector(":scope > [data-body]")?.replaceWith(body(sized));
 }
+/** Keep a pointer gesture owned by its initial presentation target, even when
+ * an animation replaces the SVG frame. Cancel ambiguous gestures rather than
+ * activating another object or advancing the slide. Keyboard activation is
+ * independent of pointer gestures. */
+export function guardShowPointer(root) {
+    const doc = root.ownerDocument;
+    const listeners = new AbortController();
+    const capture = { capture: true, signal: listeners.signal };
+    const targetId = (target) => {
+        const node = target instanceof Element ? target.closest(".show-link[data-object]") : null;
+        return node && root.contains(node) ? node.getAttribute("data-object") : null;
+    };
+    let press = null;
+    const moved = (e) => {
+        if (press && e.pointerId === press.pointer && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 8)
+            press.canceled = true;
+    };
+    doc.addEventListener("pointerdown", e => {
+        if (!e.isPrimary) {
+            if (press && !press.released)
+                press.canceled = true;
+            return;
+        }
+        press = e.button === 0 && e.target instanceof Node && root.contains(e.target)
+            ? { pointer: e.pointerId, x: e.clientX, y: e.clientY, target: targetId(e.target), released: false, releaseTarget: null, canceled: false }
+            : null;
+    }, capture);
+    doc.addEventListener("pointermove", moved, capture);
+    doc.addEventListener("pointerup", e => {
+        if (!press || e.pointerId !== press.pointer)
+            return;
+        moved(e);
+        press.released = true;
+        press.releaseTarget = targetId(e.target);
+        if (!(e.target instanceof Node) || !root.contains(e.target))
+            press.canceled = true;
+    }, capture);
+    doc.addEventListener("pointercancel", e => {
+        if (press && e.pointerId === press.pointer)
+            press.canceled = true;
+    }, capture);
+    root.addEventListener("click", e => {
+        if (!(e instanceof MouseEvent) || e.detail === 0 || !press)
+            return;
+        const origin = press;
+        press = null;
+        if (origin.canceled || !origin.released || origin.target !== origin.releaseTarget || origin.target !== targetId(e.target)) {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+        }
+    }, capture);
+    return () => { listeners.abort(); press = null; };
+}
+
 /** Replace a presentation frame without losing keyboard focus on a surviving action. */
 export function replaceShowFrame(screen, ...children) {
     const active = screen.ownerDocument.activeElement;
