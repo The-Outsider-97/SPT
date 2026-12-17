@@ -305,7 +305,7 @@ def main(argv=None):
     report["decision"], failed, incomplete = decide(report["gates"], args.quick)
     report["ready"] = report["decision"] == "ready"
     reasons = ([f"{', '.join(failed)} failed"] if failed else []) + ([f"{', '.join(incomplete)} incomplete"] if incomplete else [])
-    print("\n" + ("RELEASE GATES PASSED on this environment." if report["ready"] else "NOT READY: " + "; ".join(reasons) + "."))
+    print("\n" + ("RELEASE GATES PASSED on this environment." if report["ready"] else f"{report['decision'].upper().replace('_', ' ')}: " + "; ".join(reasons) + "."))
     if args.json:
         Path(args.json).write_text(json.dumps(report, indent=2), encoding="utf-8")
     if args.report:
