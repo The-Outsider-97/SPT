@@ -798,3 +798,6 @@ Run `python -m pytest -q applications/spt/tests/test_review.py` from the paired 
 
 
 The browser source now displays the local history separately from the Provenance Agent history, and reports unresolved audit intents and unqualified governed execution. Provider admission is limited to four requests through the existing serialization lock, including provenance calls. The new isolated admission regression checks capacity and release on exception; this is not cooperative cancellation, a deadline or a full task scheduler. Rebuild and typecheck the client using its existing scripts before release.
+
+
+Privacy coverage now includes native numeric chart values and scatter coordinates, chart titles and series units in addition to the prior text categories. The API reports submitted blocks by category (not a guarantee that every block was scanned), explicit uninspected categories and `complete: false`; the browser never describes this scan as export clearance. The selection regression verifies chart data does not widen to notes/comments. Actual link, OCR, embedded-file and export-specific coverage remain open.
