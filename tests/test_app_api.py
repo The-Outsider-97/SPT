@@ -174,3 +174,37 @@ def test_shutdown_is_idempotent_and_refuses_new_work(tmp_path):
         deck.check(version)
     with pytest.raises(Conflict):
         service.app.create(SPTDocument.new())
+
+
+def test_slow_history_cannot_return_previous_document_after_replacement(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    started, release = Event(), Event()
+
+    class Provider:
+        def history(self, document_id):
+            started.set()
+            assert release.wait(5)
+            return {"intact": True, "records": [{"old_document": document_id}]}
+
+    desk = Studio(SPTDocument.new("Original"), data_dir=tmp_path, assistant=Provider())
+    deck = desk.resolve()
+    sid = deck.generation
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        future = pool.submit(dispatch, desk, "GET", f"/api/docs/{sid}/assistant/history")
+        try:
+            assert started.wait(5)
+            with deck.lock:
+                deck.replace(SPTDocument.new("Replacement"))
+        finally:
+            release.set()
+        with pytest.raises(Conflict):
+            future.result(timeout=5)
+
+
+def test_normal_startup_reports_nonblocking_client_warning(monkeypatch, capsys, tmp_path):
+    from applications.tools.startup import Finding
+    monkeypatch.setattr(cli, "findings", lambda *_: [Finding("Web client", "warn", "stale build", "rebuild")])
+    monkeypatch.setattr(cli, "refuse_remote_host", lambda *_: True)
+    assert cli.main(["--data-dir", str(tmp_path)]) == 2
+    assert "stale build" in capsys.readouterr().err

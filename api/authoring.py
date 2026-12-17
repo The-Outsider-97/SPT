@@ -138,13 +138,17 @@ def data_preview(app, req):
             if kind == "chart":
                 if body.get("grid") is not None:
                     payload = {**payload, **spt_import.grid_to_chart(body["grid"], payload.get("chart_type", "column"))}
-                return spt_charts.layout(payload, width, height)
-            if kind == "diagram":
+                preview = spt_charts.layout(payload, width, height)
+            elif kind == "diagram":
                 nodes, edges = spt_diagrams.from_outline(body.get("outline", ""), body.get("links", ""), payload.get("layout", "hierarchy"), payload)
-                return spt_diagrams.layout({**payload, "nodes": nodes, "edges": edges}, width, height)
+                preview = spt_diagrams.layout({**payload, "nodes": nodes, "edges": edges}, width, height)
+            else:
+                raise BadRequest("Preview a chart or a diagram.")
     except DataError as exc:
         raise BadRequest(str(exc)) from exc
-    raise BadRequest("Preview a chart or a diagram.")
+    with app.lock:
+        check_session(app, req)
+    return preview
 
 
 @route("GET", "data/tables", locked=False)

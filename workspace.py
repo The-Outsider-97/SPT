@@ -661,6 +661,7 @@ class Sessions:
         self.store = store
         self.guard = threading.RLock()
         self.sessions = {}
+        self.closing = False
         self.active = None
         self.recent = []
         self.warnings = []
@@ -673,10 +674,16 @@ class Sessions:
                 raise Conflict("This presentation is no longer open.")
             return deck
 
+    def check_capacity(self):
+        """Called under the registry lock by both construction and registration."""
+        if self.closing:
+            raise Conflict("The application is closing.")
+        if len(self.sessions) >= self.limit:
+            raise BadRequest(f"Close a presentation before opening more than {self.limit}.")
+
     def register(self, deck, *, remember=True):
         with self.guard:
-            if len(self.sessions) >= self.limit:
-                raise BadRequest(f"Close a presentation before opening more than {self.limit}.")
+            self.check_capacity()
             sid = deck.generation
             self.store.protected.add(sid)
             self.note_recent(deck)

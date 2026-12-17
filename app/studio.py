@@ -32,7 +32,6 @@ class Studio(Sessions):
         super().__init__(Workspace(data_dir))
         self.library = Library(self.store)
         self.client_dir = Path(client_dir) if client_dir else ROOT / "dist"
-        self.closing = False
         self.assistant = assistant if assistant is not None else Assistant(data_dir)
         self.prefs = prefs
         self.appearance = prefs.snapshot() if prefs else {}
@@ -46,10 +45,7 @@ class Studio(Sessions):
 
     def create(self, document, *, name=None, write_file=False, recovered=False, remember=True):
         with self.guard:
-            if self.closing:
-                raise Conflict("The application is closing.")
-            if len(self.sessions) >= self.limit:
-                raise BadRequest(f"Close a presentation before opening more than {self.limit}.")
+            self.check_capacity()
             deck = Deck(self, document, name, write_file)
             if recovered:
                 deck.autosave.portable = 0

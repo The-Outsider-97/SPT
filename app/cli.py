@@ -58,6 +58,10 @@ def main(argv=None):
     if args.check or startup.blocking(found):
         print(startup.render(found))
         return 1 if startup.blocking(found) else 0
+    # The shared startup checker reports a stale or unrecorded client as a
+    # warning. Do not silently hide that warning during normal (non-check) launch.
+    if any(item.status == "warn" for item in found):
+        print(startup.render(found), file=sys.stderr)
     if refuse_remote_host(args.host, TITLE, "your presentation"):
         return 2
 
