@@ -31,6 +31,7 @@ import { sharing, type ShareFormat } from "./share.js";
 import { ribbon } from "./ribbon.js";
 import { commandRegistry, type CommandInfo } from "./commands.js";
 import { sectionTools } from "./sections.js";
+import { workspaceTools } from "./workspace.js";
 import { slideList } from "./slidelist.js";
 import { templates } from "./templates.js";
 import { snapping } from "./snap.js";
@@ -553,6 +554,7 @@ const paths = motionPath(editor, {
   showPanel: (open) => {
     $("pathSection").hidden = !open;
     if (!open) return;
+    workspace.clearFilter();
     right.setOpen(true);
     $<HTMLDetailsElement>("pathSection").open = true;
     $("pathSection").scrollIntoView({ block: "start" });
@@ -598,7 +600,7 @@ function mount(next:State,view:View){
   if(!panel){
     const output=h("div",{class:"rbody",id:"assistantOutput",attrs:{"aria-live":"polite"}});
     const agent=assistant(editor,{output,language:select("proofLanguage"),scope:select("reviewScope"),finishTools,
-      show:()=>{if(model?.generation!==id)return;right.setOpen(true);$<HTMLDetailsElement>("assistantSection").open=true;
+      show:()=>{if(model?.generation!==id)return;workspace.clearFilter();right.setOpen(true);$<HTMLDetailsElement>("assistantSection").open=true;
         $("assistantSection").scrollIntoView({block:"start"});}});
     panel={output,agent,language:"en",scope:"deck"};
     agentPanels.set(id,panel);
@@ -642,6 +644,7 @@ $("deckTabs").addEventListener("click", () => homePage.hide(), true);   // choos
 $("fileOpen").addEventListener("change", () => homePage.hide());
 /** Open the format panel at a section and put the cursor in one of its fields. */
 function reveal(section: string, id: string): void {
+  workspace.clearFilter();
   right.setOpen(true);
   $<HTMLDetailsElement>(section).open = true;
   $(id).focus();
@@ -708,6 +711,7 @@ function commandSearch(): void {
 }
 commands.register("findOnly", () => finder.show(false), undefined, { label: "Find text", category: "Editing", shortcut: "Ctrl+F" });
 commands.register("saveAs", () => tabs.save(true), undefined, { label: "Save as", category: "File", shortcut: "Ctrl+Shift+S" });
+commands.register("resetWorkspace", () => { workspace.reset(); message("Workspace defaults restored."); }, undefined, { label: "Reset workspace layout", category: "View", aliases: "restore panels resize inspector" });
 commands.register("groupObjects", group, undefined, { label: "Group objects", category: "Editing", shortcut: "Ctrl+G" }, () => canGroup(chosen()) ? undefined : "Select compatible, unlocked objects.");
 commands.register("ungroupObjects", ungroup, undefined, { label: "Ungroup objects", category: "Editing", shortcut: "Ctrl+Shift+G" }, () => canUngroup(chosen()) ? undefined : "Select an unlocked group.");
 commands.register("cutObjects", () => copies.copyObjects(true), undefined, { label: "Cut selected objects", category: "Editing", shortcut: "Ctrl+X" }, () => editableSelection() ? undefined : "Select unlocked objects.");
@@ -793,6 +797,7 @@ on("menu", () => openMenu($("menu"), [
   { label: "Present from the start", icon: "play", run: () => void present(false) },
   "separator",
   { label: "Settings", icon: "settings", run: settings },
+  { label: "Reset workspace layout", icon: "layout", run: () => commands.execute("resetWorkspace") },
   { label: "Command palette", icon: "search", run: commandSearch },
   { label: "Keyboard shortcuts", icon: "info", run: shortcuts },
 ], { label: "Main menu" }));
@@ -870,10 +875,8 @@ window.addEventListener("keydown", (e) => {
 
 /* ------------------------------------------------------------------ start */
 const left = sidePanel($("slidesPanel")), right = sidePanel($("formatPanel"));
-const narrow = matchMedia("(max-width: 850px)");
-const fitPanels = () => { left.setOpen(!narrow.matches); right.setOpen(!narrow.matches); };
-narrow.addEventListener("change", fitPanels);
-if (narrow.matches) fitPanels();
+const workspace = workspaceTools({ left: { element: $("slidesPanel"), setOpen: left.setOpen },
+  right: { element: $("formatPanel"), setOpen: right.setOpen } }, input("inspectorSearch"));
 ribbonTabs(document.querySelector<HTMLElement>(".ribbon-tabs")!);
 $("themeSlot").replaceWith(theme.el);
 
