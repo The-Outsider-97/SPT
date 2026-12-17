@@ -518,7 +518,7 @@ export function richText(editor: Editor, options: RichOptions) {
   });
   bar.addEventListener("keydown", e => {
     if (e.isComposing || e.defaultPrevented) return;
-    if (e.key === "F6") { e.preventDefault(); e.stopPropagation(); root.focus(); select(selection()); }
+    if (e.key === "F6") { e.preventDefault(); e.stopPropagation(); const caret = selection(); root.focus(); select(caret); }
     else if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); e.stopPropagation(); void finish(true); }
     else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); root.focus(); select(selection()); }
   });
