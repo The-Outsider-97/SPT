@@ -637,6 +637,7 @@ function reveal(section: string, id: string): void {
 
 /* ------------------------------------------------------------------ wiring */
 const commandInfo: Record<string, CommandInfo> = {
+  slideSorter: { label: "Slide sorter", category: "View", aliases: "overview thumbnails navigation" },
   addSlide: { label: "Add slide", category: "Slides", aliases: "new page" },
   duplicateSlide: { label: "Duplicate slide", category: "Slides" },
   removeSlide: { label: "Delete slide", category: "Slides", description: "Confirm deletion and possible link removal" },
@@ -708,6 +709,7 @@ on("agentStatus", () => agents.status());
 on("proofread", () => agents.proofread());
 on("privacyCheck", () => agents.privacy());
 on("agentChanges", () => agents.history());
+on("slideSorter", slides.sorter);
 on("addSlide", () => addSlide(false));
 on("duplicateSlide", () => addSlide(true));
 on("removeSlide", () => slides.remove(model.slide));
