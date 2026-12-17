@@ -150,7 +150,7 @@ Choose **Whole deck**, **Current slide** or **Selected objects**. **Run all chec
 
 | Control | What it does |
 | --- | --- |
-| **Slide checks** | SPT flags placeholder or repeated titles, empty slides, skipped slides, placeholder text, objects absent from the reading order, and visual descriptions that are missing, generic or file names. These local checks work without an agent. |
+| **Slide checks** | SPT flags structural problems, missing descriptions, possible off-canvas or overlapping text frames, low contrast in simple solid-color cases, chart interpretation risks and overlapping replacement animation intervals. These local checks work without an agent. See [smart authoring coverage and limits](docs/SMART_AUTHORING.md). |
 | **Spelling and grammar** | Reviews titles, text boxes, shape labels, image descriptions, table text, chart categories, series names and speaker notes. The report lists the providers that ran. Follow a finding to its object, choose corrections and apply the batch in one undo step. |
 | **Privacy check** | The Privacy Agent checks text, including hidden content in scope. It also examines object names, comments, equation sources and source file names. The report shows locations, categories and available severity levels. It omits matching excerpts. Pictures, embedded file contents and arbitrary package metadata remain outside the check. A clean result cannot guarantee privacy. |
 | **Slides from a document** | The Reader Agent reads Word, PDF, Markdown, plain text or HTML. Preview headings, body text and notes. Select which slides to insert after the current slide. The preview flags partial extraction and the 60-slide cap. A scanned PDF may have no extractable text. |

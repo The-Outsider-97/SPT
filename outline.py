@@ -1,6 +1,6 @@
 """Lay the plain text the Reader Agent returns out as slides: headings start slides, long prose moves to the speaker notes.
 
-Nothing is summarised or rewritten. Every sentence of the document ends up on a slide or in that slide's notes.
+Nothing is semantically summarized or rewritten. Plain-text layout is approximate; flattened markup and code are retained in notes when available from the Reader. The slide limit is explicit.
 """
 
 from __future__ import annotations
@@ -38,38 +38,81 @@ def _is_heading(line, following, previous, after_heading):
 
 
 def _blocks(text, suffix):
-    """``(kind, text)`` in reading order, kind being heading, bullet or paragraph."""
-    lines = [line.rstrip() for line in text.replace("\r\n", "\n").replace("\f", "\n").split("\n")]
+    """(kind, visible text, original if flattened) in extracted reading order.
+
+    This is a deterministic text outline, not semantic summarization. Keep
+    source strings that would otherwise lose links, table syntax or code.
+    No source page number can be inferred from these text blocks.
+    """
+    lines = text.replace("\r\n", "\n").replace("\r", "\n").replace("\f", "\n").split("\n")
     marked = suffix == ".md" or any(HEADING.match(line) for line in lines)
+    # Calculate the next nonempty line once rather than searching a long
+    # run of blank lines again at each heading candidate.
+    following = [""] * len(lines)
+    next_line = ""
+    if not marked:
+        for i in range(len(lines)-1, -1, -1):
+            following[i] = next_line
+            if lines[i].strip():
+                next_line = lines[i].strip()
     out, joinable = [], False
+    fence = None
+    fenced = []
     for index, raw in enumerate(lines):
         line = raw.strip()
-        if not line or line.startswith("```") or RULE.match(line):
+        if fence is not None:
+            fenced.append(raw)
+            if re.fullmatch(re.escape(fence[0]) + "{" + str(len(fence)) + ",}", line):
+                out.append(("verbatim", "Code block — see speaker notes", "\n".join(fenced)))
+                fence, fenced = None, []
+            continue
+        opening = re.match(r"^(\x60{3,}|~{3,})", line) if marked else None
+        if opening:
+            fence, fenced, joinable = opening.group(1), [raw], False
+            continue
+        if not line:
+            joinable = False
+            continue
+        if RULE.match(line):
+            # A Markdown table separator contains column/alignment information.
+            if marked and "|" in line:
+                out.append(("verbatim", "", raw))
             joinable = False
             continue
         heading, bullet = HEADING.match(line), BULLET.match(raw)
-        following = next((lines[i].strip() for i in range(index + 1, len(lines)) if lines[i].strip()), "")
         previous = lines[index - 1].strip() if index else ""
         if heading:
-            out.append(("heading", _plain(heading.group(1))))
+            value = heading.group(1)
+            out.append(("heading", _plain(value), raw if _plain(value) != value else None))
             joinable = False
         elif bullet:
-            out.append(("bullet", _plain(bullet.group(1))))
+            value = bullet.group(1)
+            out.append(("bullet", _plain(value), raw if _plain(value) != value else None))
             joinable = suffix == ".pdf"
-        elif not marked and _is_heading(line, following, previous, bool(out) and out[-1] == ("heading", _plain(previous))):
-            out.append(("heading", _plain(line)))
+        elif not marked and _is_heading(line, following[index], previous,
+                                          bool(out) and out[-1][:2] == ("heading", _plain(previous))):
+            out.append(("heading", _plain(line), raw if _plain(line) != line else None))
             joinable = False
         else:
             if line.startswith("|"):
-                line, joinable = " – ".join(c.strip() for c in line.strip("|").split("|") if c.strip()), False
-            # A PDF breaks sentences wherever the page did; Markdown wraps them inside a paragraph.
+                value = " – ".join(c.strip() for c in line.strip("|").split("|") if c.strip())
+                out.append(("paragraph", _plain(value), raw))
+                joinable = False
+                continue
+            value = _plain(line)
             if joinable and out and out[-1][1] and out[-1][1][-1] not in ".!?:":
-                out[-1] = (out[-1][0], f"{out[-1][1]} {_plain(line)}")
+                kind, previous_value, original = out[-1]
+                # Preserve raw markup if either half was transformed.
+                source = None
+                if original is not None or value != line:
+                    source = (original if original is not None else previous_value) + "\n" + raw
+                out[-1] = (kind, f"{previous_value} {value}", source)
             else:
-                out.append(("paragraph", _plain(line)))
+                out.append(("paragraph", value, raw if value != line else None))
             joinable = suffix in (".pdf", ".md")
-    return [(kind, value) for kind, value in out if value]
-
+    if fence is not None:
+        out.append(("verbatim", "Unclosed code block — see speaker notes", "\n".join(fenced)))
+    return [(kind, value, original) for kind, value, original in out if value or original]
 
 def _shorten(text):
     """What goes on the slide for a long paragraph."""
@@ -83,21 +126,24 @@ def _height(line):
 
 def slides_from_text(text, suffix, fallback_title):
     """``([{title, lines, notes}], truncated)``."""
-    sections = [[fallback_title, []]]
+    sections = [[fallback_title, [], None]]
     blocks = _blocks(text, suffix)
     if not blocks:
         return [], False
-    for kind, value in blocks:
+    for kind, value, original in blocks:
         if kind == "heading":
-            sections.append([value, []])
+            sections.append([value or fallback_title, [], original])
         else:
-            sections[-1][1].append((kind, value))
+            sections[-1][1].append((kind, value, original))
     if len(sections) > 1 and not sections[0][1]:
         del sections[0]
     slides = []
-    for title, items in sections:
-        pages = [{"lines": [], "notes": []}]
-        for kind, value in items:
+    for title, items, heading_source in sections:
+        pages = [{"lines": [], "notes": [heading_source] if heading_source else []}]
+        for kind, value, original in items:
+            if not value:
+                pages[-1]["notes"].append(original)
+                continue
             shown = value if len(value) <= LONG else _shorten(value)
             if kind == "bullet":
                 shown = "• " + shown
@@ -109,13 +155,15 @@ def slides_from_text(text, suffix, fallback_title):
                 page = {"lines": [], "notes": []}
                 pages.append(page)
             page["lines"].append(shown)
-            if len(value) > LONG:
+            if original is not None:
+                page["notes"].append(original)
+            elif len(value) > LONG:
                 page["notes"].append(value)
         for number, page in enumerate(pages, 1):
             suffix_ = f" ({number})" if number > 1 else ""
             if len(slides) >= MAX_SLIDES:
                 return slides, True
-            if len(title) > 240 and number == 1:
+            if len(title) > 240 and number == 1 and not heading_source:
                 page["notes"].insert(0, title)
-            slides.append({"title": title[:240] + suffix_, **page})
+            slides.append({"title": title[:240-len(suffix_)] + suffix_, **page})
     return slides, False
