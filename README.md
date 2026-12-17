@@ -12,6 +12,7 @@ Create typed variables, dataset snapshots, conditional action sequences, reactiv
 
 ### Home, unfinished-work recovery and one motion model
 
+- **Command palette** (Ctrl/Cmd+K) searches registered editor commands, slide titles and current-slide object names; **View → Slide sorter** provides paged thumbnails, title/visibility filters and undoable native ordering. See the [authoring guide](docs/AUTHORING.md#command-palette) and [verification limits](docs/VERIFICATION.md#spt-04--command-discovery-and-navigation-17-december-2026).
 - **Home** opens first: recovered work (preview, compare, recover), favorites (pin, sort) and the latest presentations, with New blank, Templates, multi-file Open and search. It never closes a deck or interrupts autosave.
 - **Drafts**: text being typed, panel fields, an unfinished drag and a typed key value are kept on disk and come back as one undoable edit.
 - **One animation model**: the Path row in the Keyframe Timeline and Motion Path edit the same tracks, with a fixed order (object, keys, then path), exact **Path → keys** and a checked **Keys → path**.

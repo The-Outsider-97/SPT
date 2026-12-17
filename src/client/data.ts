@@ -564,12 +564,8 @@ export function dataTool(editor: Editor, coord: (n: number) => number) {
     form.replaceChildren(field("Route", route), ...end("start"), ...end("end"), arrowStart, arrowEnd, field("Label", caption));
   }
 
-  $("insertChart").addEventListener("click", () => void chartDialog());
-  $("editChart").addEventListener("click", () => { const c = chosen("chart"); if (c) void chartDialog(c); });
-  $("insertTable").addEventListener("click", () => void insertTable());
-  $("editTable").addEventListener("click", () => void tableDialog());
-  $("insertDiagram").addEventListener("click", () => void diagramDialog());
-  $("editDiagram").addEventListener("click", () => { const d = chosen("diagram"); if (d) void diagramDialog(d); });
+  const editChart = () => { const c = chosen("chart"); if (c) return chartDialog(c); };
+  const editDiagram = () => { const d = chosen("diagram"); if (d) return diagramDialog(d); };
   $("connectTool").addEventListener("click", () => (joining ? stopJoining() : startJoining()));
-  return { panel, chartDialog, tableDialog, diagramDialog, startJoining, insertTable };
+  return { panel, chartDialog, tableDialog, diagramDialog, editChart, editDiagram, startJoining, insertTable };
 }

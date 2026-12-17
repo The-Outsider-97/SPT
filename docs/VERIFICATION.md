@@ -972,3 +972,23 @@ The checked-in JS was synchronized manually; regenerate dist/build.json and
 all dist output with the real TypeScript build. Do not bypass release_check.
 
 The 12 automatic vectors also passed in a local Python interpreter using fingerprint-verified extracted native planner/evaluator source and fixture content. This was an isolated source test, not a loaded native package or application. New automatic-web and automatic-live browser stages plus the editable example generator remain to be executed in the paired checkout.
+
+
+## SPT 04 — command discovery and navigation (17 December 2026)
+
+Source inspection baseline: SPT `601d04d0290e15b57132d17e5203f631fac66f420b9627ee75734ad2eb7fa365`; inspected shared dialog and DOM helpers on SLAI `SLAI-v.2.5` at `be2835419429c0411d8c54110efe02b148f84826`. SLAI main observed at `c0205ede00679b7b19180d26098ee0f8b27a8b7e`. No native format, shared shell or agent changes. Paired runtime compatibility has not been requalified.
+
+The first implementation slice registers main editor button handlers and overlapping keyboard commands in one dispatcher, adds scoped command discovery, guards locked selection mutations, isolates thumbnail selection across generations, preserves focus during rerender and routes slide deletion through a shared warning. Data insert/edit actions now use the same dispatcher without duplicate module listeners. The bounded slide sorter reuses the native reorder and revision-scoped thumbnail loader. Existing other module-owned commands, contextual tools, agent panels and timeline are not replaced. Sections, format painter, workspace panel preferences and full accessibility qualification remain outside this slice.
+
+Regression scenario added to the existing Node Playwright browser harness: unavailable action, Escape focus return, keyboard-only activation, single revision, undo, slide-title jump, IME event, filtered sorter reorder and undo, cancel slide deletion, and narrow viewport. Run from a compatible SLAI checkout with SPT installed at applications/spt:
+
+```sh
+cd applications/spt
+npm run typecheck
+npm run build
+cd ../..
+python -m applications.spt.tests.browser
+python -m pytest -q tests/presentation_formats applications/spt/tests applications/tools/tests/test_server.py
+```
+
+Status at implementation: repository files were inspected and edited via GitHub. Direct clone failed due to DNS in the execution environment; the full paired source tree, static build, real browser, screen reader and native tests were not available. The added test is not a recorded pass. No usability measurements, screenshots, release qualification or WCAG conformance are claimed. Rebuild the static client before launching; the tracked bundle is not regenerated in this change.

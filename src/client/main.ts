@@ -29,6 +29,7 @@ import { motionPath } from "./path.js";
 import { display, notesOf, textOf, styleText } from "./scene.js";
 import { sharing, type ShareFormat } from "./share.js";
 import { ribbon } from "./ribbon.js";
+import { commandRegistry, type CommandInfo } from "./commands.js";
 import { slideList } from "./slidelist.js";
 import { templates } from "./templates.js";
 import { snapping } from "./snap.js";
@@ -163,7 +164,7 @@ function paintSelection(): void {
   const o = objects.length === 1 ? objects[0]! : null;
   $("count").textContent = selection.size ? `${selection.size} selected` : String(model.slide.elements.length);
   $("objectForm").hidden = !o;
-  for (const id of ["arrange", "arrangeMenu"]) button(id).disabled = !selection.size;
+  for (const id of ["arrange", "arrangeMenu"]) button(id).disabled = !selection.size || objects.some(i => i.locked);
   button("deleteObject").disabled = !selection.size || objects.some((i) => i.locked);
   button("copyObjects").disabled = !selection.size;
   button("groupMenu").disabled = !canGroup(objects) && !canUngroup(objects);
@@ -359,8 +360,9 @@ async function addObject(kind: "text" | "shape"): Promise<void> {
     name: (isText ? "Text " : "Shape ") + (model.slide.elements.length + 1), text: isText ? "Your text" : "", style: isText ? {} : { fill: "@accent2" },
   }], {}, [id]);
 }
-const arrange = (attrs: Op) => edit([{ op: "arrange_elements", slide_id: model.slide.id, element_ids: [...selection], ...attrs }]);
-const removeObjects = () => edit(chosen().map((o) => ({ op: "remove_element", element_id: o.id })), {}, []);
+const editableSelection = () => selection.size > 0 && !chosen().some(o => o.locked);
+const arrange = (attrs: Op) => editableSelection() ? edit([{ op: "arrange_elements", slide_id: model.slide.id, element_ids: [...selection], ...attrs }]) : undefined;
+const removeObjects = () => editableSelection() ? edit(chosen().map((o) => ({ op: "remove_element", element_id: o.id })), {}, []) : undefined;
 function history(action: "undo" | "redo"): Promise<void> {
   void edit();
   return edit([], { action });
@@ -464,7 +466,7 @@ function settings(): void {
   });
 }
 function shortcuts(): void {
-  const rows = [["F5 / Shift+F5", "Present from the start / this slide"], ["Ctrl+S", "Save .spt"], ["Ctrl+Z / Ctrl+Y", "Undo / redo"],
+  const rows = [["Ctrl+K / Cmd+K", "Search commands, slide titles and current-slide objects"], ["F5 / Shift+F5", "Present from the start / this slide"], ["Ctrl+S", "Save .spt"], ["Ctrl+Z / Ctrl+Y", "Undo / redo"],
     ["Ctrl+C / X / V", "Copy, cut and paste objects or slides"], ["Ctrl+D", "Duplicate"], ["Ctrl+A", "Select everything on the slide"],
     ["Arrows", "Move the selection 1 pt (Shift: 10 pt), with the slide focused"], ["Delete", "Delete the selection, or the focused thumbnail"],
     ["Shift+click", "Select several objects"], ["Drag on empty slide", "Select everything inside the box"], ["Ctrl+G / Ctrl+Shift+G", "Group / ungroup"],
@@ -634,7 +636,67 @@ function reveal(section: string, id: string): void {
 }
 
 /* ------------------------------------------------------------------ wiring */
-const on = (id: string, run: () => unknown) => { $(id).onclick = () => void run(); };
+const commandInfo: Record<string, CommandInfo> = {
+  slideSorter: { label: "Slide sorter", category: "View", aliases: "overview thumbnails navigation" },
+  addSlide: { label: "Add slide", category: "Slides", aliases: "new page" },
+  duplicateSlide: { label: "Duplicate slide", category: "Slides" },
+  removeSlide: { label: "Delete slide", category: "Slides", description: "Confirm deletion and possible link removal" },
+  insertText: { label: "Insert text box", category: "Insert", aliases: "type write" },
+  insertShape: { label: "Insert shape", category: "Insert" },
+  insertImage: { label: "Insert image", category: "Insert", aliases: "picture photo" },
+  insertModel: { label: "Insert 3D model", category: "Insert", aliases: "sgeo mesh" },
+  insertChart: { label: "Insert chart", category: "Data", aliases: "graph visualization" },
+  editChart: { label: "Edit selected chart", category: "Data" },
+  insertTable: { label: "Insert table", category: "Data", aliases: "grid" },
+  editTable: { label: "Edit selected table", category: "Data" },
+  insertDiagram: { label: "Insert diagram", category: "Data", aliases: "flow process" },
+  editDiagram: { label: "Edit selected diagram", category: "Data" },
+  slideChecks: { label: "Check slide structure", category: "Review" },
+  privacyCheck: { label: "Review privacy", category: "Review" },
+  findText: { label: "Find and replace text", category: "Editing", shortcut: "Ctrl+H" },
+  copyObjects: { label: "Copy objects", category: "Editing", shortcut: "Ctrl+C" },
+  paste: { label: "Paste", category: "Editing", shortcut: "Ctrl+V" },
+  deleteObject: { label: "Delete selected objects", category: "Editing", shortcut: "Delete" },
+  undo: { label: "Undo", category: "Editing", shortcut: "Ctrl+Z" },
+  redo: { label: "Redo", category: "Editing", shortcut: "Ctrl+Y / Ctrl+Shift+Z" },
+  saveDeck: { label: "Save native presentation", category: "File", shortcut: "Ctrl+S" },
+  share: { label: "Share or export", category: "File" },
+  present: { label: "Present from start", category: "Present", shortcut: "F5" },
+  presentHere: { label: "Present from current slide", category: "Present", shortcut: "Shift+F5" },
+  presentWindow: { label: "Present in window", category: "Present" },
+  zoomFit: { label: "Fit slide to window", category: "View", aliases: "zoom reset" },
+};
+const commands = commandRegistry(() => !model ? "No presentation is open." : undefined, message);
+const on = (id: string, run: () => unknown) => commands.register(id, run, button(id), commandInfo[id]);
+function commandSearch(): void {
+  if (!model || homePage.visible()) { message("Open a presentation in the editor to search its commands and content."); return; }
+  if (pending) { message("Finish the pending edit before opening command search."); return; }
+  const generation = model.generation, slide = model.slide.id;
+  const current = () => model.generation === generation && model.slide.id === slide && !homePage.visible() && pending === 0;
+  commands.palette([
+    ...model.slides.map((s, i) => ({
+      label: slideLabel(s, i), category: "Slide titles", description: "Jump to slide",
+      run: () => switchTo(s.id),
+      reason: () => model.slides.some(item => item.id === s.id) ? undefined : "Slide no longer exists.",
+    })),
+    ...model.slide.elements.map(o => ({
+      label: o.name || o.kind, category: "Current slide objects", description: o.kind + (o.locked ? " · Locked" : ""),
+      run: () => { setSelection([o.id]); surface.focus(); },
+      reason: () => {
+        const item = model.slide.elements.find(x => x.id === o.id);
+        return !item ? "Object no longer exists." : item.edit_hidden || item.visible === false ? "Reveal this object in Layers first." : undefined;
+      },
+    })),
+  ], current);
+}
+commands.register("findOnly", () => finder.show(false), undefined, { label: "Find text", category: "Editing", shortcut: "Ctrl+F" });
+commands.register("saveAs", () => tabs.save(true), undefined, { label: "Save as", category: "File", shortcut: "Ctrl+Shift+S" });
+commands.register("groupObjects", group, undefined, { label: "Group objects", category: "Editing", shortcut: "Ctrl+G" }, () => canGroup(chosen()) ? undefined : "Select compatible, unlocked objects.");
+commands.register("ungroupObjects", ungroup, undefined, { label: "Ungroup objects", category: "Editing", shortcut: "Ctrl+Shift+G" }, () => canUngroup(chosen()) ? undefined : "Select an unlocked group.");
+commands.register("cutObjects", () => copies.copyObjects(true), undefined, { label: "Cut selected objects", category: "Editing", shortcut: "Ctrl+X" }, () => editableSelection() ? undefined : "Select unlocked objects.");
+commands.register("duplicateObjects", () => copies.duplicateObjects(), undefined, { label: "Duplicate selected objects", category: "Editing", shortcut: "Ctrl+D" }, () => selection.size ? undefined : "Select objects first.");
+commands.register("selectAll", () => setSelection(model.slide.elements.filter(o => !o.edit_hidden && o.visible !== false).map(o => o.id)), undefined, { label: "Select all visible objects", category: "Editing", shortcut: "Ctrl+A" });
+on("commandSearch", commandSearch);
 on("fromDocument", () => agents.fromDocument());
 const smartTools = smart(editor, () => select("reviewScope"));
 on("smartLayout", smartTools.layout); on("smartDesign", smartTools.design); on("smartStory", smartTools.story);
@@ -647,9 +709,10 @@ on("agentStatus", () => agents.status());
 on("proofread", () => agents.proofread());
 on("privacyCheck", () => agents.privacy());
 on("agentChanges", () => agents.history());
+on("slideSorter", slides.sorter);
 on("addSlide", () => addSlide(false));
 on("duplicateSlide", () => addSlide(true));
-on("removeSlide", () => edit([{ op: "remove_slide", slide_id: model.slide.id }], {}, []));
+on("removeSlide", () => slides.remove(model.slide));
 on("moveMenu", () => {
   const at = model.slides.findIndex((s) => s.id === model.slide.id);
   openMenu($("moveMenu"), [
@@ -663,6 +726,12 @@ on("insertText", () => addObject("text"));
 on("findText", () => finder.show(true));
 on("insertShape", () => void shapesTool.show());
 on("insertImage", insertImage);
+on("insertChart", () => dataTools.chartDialog());
+on("editChart", dataTools.editChart);
+on("insertTable", dataTools.insertTable);
+on("editTable", () => dataTools.tableDialog());
+on("insertDiagram", () => dataTools.diagramDialog());
+on("editDiagram", dataTools.editDiagram);
 on("insertModel", insertModel);
 on("modelOptions", modelOptions);
 on("arrange", () => arrange({ axis: select("axis").value, mode: select("alignment").value }));
@@ -672,8 +741,8 @@ on("arrangeMenu", () => openMenu($("arrangeMenu"), [
 ], { label: "Order" }));
 on("deleteObject", removeObjects);
 on("groupMenu", () => openMenu($("groupMenu"), [
-  { label: "Group", icon: "grid", title: "Ctrl+G", disabled: !canGroup(chosen()), run: () => void group() },
-  { label: "Ungroup", icon: "layout", title: "Ctrl+Shift+G", disabled: !canUngroup(chosen()), run: () => void ungroup() },
+  { label: "Group", icon: "grid", title: "Ctrl+G", disabled: !canGroup(chosen()), run: () => commands.execute("groupObjects") },
+  { label: "Ungroup", icon: "layout", title: "Ctrl+Shift+G", disabled: !canUngroup(chosen()), run: () => commands.execute("ungroupObjects") },
 ], { label: "Group" }));
 on("undo", () => history("undo"));
 on("redo", () => history("redo"));
@@ -703,6 +772,7 @@ on("menu", () => openMenu($("menu"), [
   { label: "Present from the start", icon: "play", run: () => void present(false) },
   "separator",
   { label: "Settings", icon: "settings", run: settings },
+  { label: "Command palette", icon: "search", run: commandSearch },
   { label: "Keyboard shortcuts", icon: "info", run: shortcuts },
 ], { label: "Main menu" }));
 input("fileOpen").onchange = () => {
@@ -748,29 +818,27 @@ window.addEventListener("beforeunload", (e) => {
 
 /* ------------------------------------------------------------------ keyboard */
 window.addEventListener("keydown", (e) => {
-  if (!model) return;
+  if (!model || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
   const mod = e.ctrlKey || e.metaKey, key = e.key.toLowerCase(), target = e.target as Element;
   if (target.closest("dialog, .menu")) return;
-  if (mod && key === "s") { e.preventDefault(); void tabs.save(e.shiftKey); return; }
+  if (mod && key === "s") { e.preventDefault(); commands.execute(e.shiftKey ? "saveAs" : "saveDeck"); return; }
   if (homePage.visible()) return;       // Home is a view of the workspace: the editor's shortcuts wait behind it
-  if (mod && (key === "f" || key === "h")) { e.preventDefault(); void finder.show(key === "h"); return; }
-  if (e.key === "F5") { e.preventDefault(); void present(e.shiftKey); return; }
-  if (target.closest("input, textarea, select")) return;
-  if (mod && key === "g") { e.preventDefault(); void (e.shiftKey ? ungroup() : group()); return; }
-  if (mod && (key === "z" || key === "y")) { e.preventDefault(); void history(key === "y" || e.shiftKey ? "redo" : "undo"); return; }
+  if (mod && (key === "f" || key === "h")) { e.preventDefault(); commands.execute(key === "h" ? "findText" : "findOnly"); return; }
+  if (e.key === "F5") { e.preventDefault(); commands.execute(e.shiftKey ? "presentHere" : "present"); return; }
+  if (target.closest("input, textarea, select, [contenteditable]:not([contenteditable=false])")) return;
+  if (mod && key === "k") { e.preventDefault(); if (!e.repeat) commandSearch(); return; }
+  if (mod && key === "g") { e.preventDefault(); commands.execute(e.shiftKey ? "ungroupObjects" : "groupObjects"); return; }
+  if (mod && (key === "z" || key === "y")) { e.preventDefault(); commands.execute(key === "y" || e.shiftKey ? "redo" : "undo"); return; }
   const onSlide = target === (surface as Element) || target === document.body;
   if (onSlide && e.key==="F2") { e.preventDefault(); editText(); return; }
   if (onSlide && e.key==="Enter" && !mod && selection.size===1 && ["text","shape"].includes(chosen()[0]?.kind ?? "")) { e.preventDefault(); editText(); return; }
   if (mod && onSlide) {
-    const run = ({
-      c: () => copies.copyObjects(), x: () => (chosen().some((o) => o.locked) ? undefined : copies.copyObjects(true)),
-      v: () => copies.paste(), d: () => copies.duplicateObjects(), a: () => setSelection(model.slide.object_ids),
-    } as Record<string, () => unknown>)[key];
-    if (run) { e.preventDefault(); void run(); }
+    const id = ({ c: "copyObjects", x: "cutObjects", v: "paste", d: "duplicateObjects", a: "selectAll" } as Record<string, string>)[key];
+    if (id) { e.preventDefault(); commands.execute(id); }
     return;
   }
   if (target !== (surface as Element) || !selection.size) return;
-  if (key === "delete" || key === "backspace") { e.preventDefault(); void removeObjects(); return; }
+  if (key === "delete" || key === "backspace") { e.preventDefault(); commands.execute("deleteObject"); return; }
   const dir = ({ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] } as Record<string, [number, number]>)[e.key];
   if (dir) {
     e.preventDefault();
