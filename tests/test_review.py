@@ -359,7 +359,7 @@ def test_provenance_mirror_failure_is_distinct_from_corrupt_ledger(tmp_path):
 
         def record_audit_event(self, ledger, **fields):
             self.recorded = fields
-            return {"record": {key: fields[key] for key in ("event_id", "kind", "subject", "revision")},
+            return {"record": {key: fields[key] for key in ("event_id", "kind", "subject", "revision", "actor", "payload")},
                     "mirrored": False, "mirror_error": "internal details"}
 
     agent = Provenance()
@@ -613,3 +613,22 @@ def test_proofread_proposal_digest_includes_exact_selection():
     with pytest.raises(Conflict):
         correct(app, report, *report["issues"])
     assert doc.slide_details(sid)["object_ids"] == [eid]
+
+@pytest.mark.parametrize("field", ["actor", "payload"])
+def test_provenance_receipt_must_match_actor_and_approved_payload(tmp_path, field):
+    class Provenance:
+        def audit_ledger(self, path):
+            return self
+
+        def record_audit_event(self, ledger, **fields):
+            record = dict(fields)
+            record[field] = {"unexpected": True}
+            return {"record": record, "mirrored": True}
+
+    app = studio(SPTDocument.new("tset"), provenance_agent=SimpleNamespace(ProvenanceAgent=lambda *_: Provenance()))
+    app.assistant.data_dir = tmp_path
+    report = server.proofread(app, request(app))
+    state = correct(app, report, *report["issues"])
+    assert state["audit"]["recorded"] is False
+    assert state["audit"]["local"] == "applied"
+    assert app.document.title == "test"
