@@ -39,6 +39,9 @@ FORMATS = {
             "Morph transitions use Fade. Object morphs retain the authored objects only.",
             "SPT visit-history returns (ordinary supported slide links are preserved).",
             "Conditional actions and session variables; bound objects retain authored fallback text and visibility.",
+            "Automatic events.",
+            "Web links inside text: the words are kept, the link is not.",
+            "Blend modes: the object is drawn normally.",
         ],
     ),
     "web": (
