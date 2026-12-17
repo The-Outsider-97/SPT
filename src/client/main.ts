@@ -30,6 +30,7 @@ import { display, notesOf, textOf, styleText } from "./scene.js";
 import { sharing, type ShareFormat } from "./share.js";
 import { ribbon } from "./ribbon.js";
 import { commandRegistry, type CommandInfo } from "./commands.js";
+import { sectionTools } from "./sections.js";
 import { slideList } from "./slidelist.js";
 import { templates } from "./templates.js";
 import { snapping } from "./snap.js";
@@ -123,6 +124,8 @@ function render(next: State): void {
   select("slidePick").value = slide.id;
   button("moveMenu").disabled = model.slides.length < 2;
   button("removeSlide").disabled = model.slides.length <= 1;
+  button("manageSections").disabled = !Array.isArray(model.sections) || model.read_only === true;
+  button("manageSections").title = Array.isArray(model.sections) ? "Manage native sections" : "Requires a paired SLAI version with native section editing";
   button("undo").disabled = !model.history.undo;
   button("redo").disabled = !model.history.redo;
   field("slideTitle", slide.title);
@@ -527,7 +530,8 @@ const dataTools = dataTool(editor, coord);
 const styleTool = stylePanel(editor, $("styleTools"));
 const layers = layersPanel(editor, $("layers"), { search: input("layerSearch"), isolate: button("layerIsolate"), note: $("layerNote") }, setSelection);
 const copies = clipboard(editor);
-const slides = slideList(editor, $("slideList"), copies);
+const sections = sectionTools(editor, () => keys.recording() ? "Turn off keyframe recording before editing sections." : undefined);
+const slides = slideList(editor, $("slideList"), copies, sections.show);
 const audio = sounds(editor);
 const shares = sharing(editor, () => agents.beforeSharing());
 const effects = motion(editor, { soundFor: audio.forEffect, editPath: (id) => { resetSelection([id]); paintSelection(); void editPath(); } });
@@ -638,6 +642,7 @@ function reveal(section: string, id: string): void {
 /* ------------------------------------------------------------------ wiring */
 const commandInfo: Record<string, CommandInfo> = {
   slideSorter: { label: "Slide sorter", category: "View", aliases: "overview thumbnails navigation" },
+  manageSections: { label: "Manage sections", category: "Slides", aliases: "group chapters organize presentation" },
   addSlide: { label: "Add slide", category: "Slides", aliases: "new page" },
   duplicateSlide: { label: "Duplicate slide", category: "Slides" },
   removeSlide: { label: "Delete slide", category: "Slides", description: "Confirm deletion and possible link removal" },
@@ -667,7 +672,7 @@ const commandInfo: Record<string, CommandInfo> = {
   zoomFit: { label: "Fit slide to window", category: "View", aliases: "zoom reset" },
 };
 const commands = commandRegistry(() => !model ? "No presentation is open." : undefined, message);
-const on = (id: string, run: () => unknown) => commands.register(id, run, button(id), commandInfo[id]);
+const on = (id: string, run: () => unknown, unavailable?: () => string | undefined) => commands.register(id, run, button(id), commandInfo[id], unavailable);
 function commandSearch(): void {
   if (!model || homePage.visible()) { message("Open a presentation in the editor to search its commands and content."); return; }
   if (pending) { message("Finish the pending edit before opening command search."); return; }
@@ -710,6 +715,7 @@ on("proofread", () => agents.proofread());
 on("privacyCheck", () => agents.privacy());
 on("agentChanges", () => agents.history());
 on("slideSorter", slides.sorter);
+on("manageSections", sections.show, sections.available);
 on("addSlide", () => addSlide(false));
 on("duplicateSlide", () => addSlide(true));
 on("removeSlide", () => slides.remove(model.slide));
