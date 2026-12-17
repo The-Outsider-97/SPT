@@ -537,3 +537,14 @@ def test_agent_proposals_cannot_apply_when_governed_and_unenforced():
     with pytest.raises(DependencyMissing):
         P.preview(deck, data, Policy("governed"))
     assert doc.revision == version["revision"]
+
+
+# ---------------------------------------------------------------------------------------------------------- examples
+@pytest.mark.parametrize("name,capability,expected", [
+    ("smart-business.spt", "data.review", "data.truncated-axis"), ("smart-business.spt", "narrative.review", "narrative.conflicting-numbers"),
+    ("smart-educational.spt", "design.review", "design.contrast"), ("smart-educational.spt", "narrative.review", "narrative.conclusion-position"),
+    ("smart-educational.spt", "layout.arrange", "layout.overlap"), ("smart-technical.spt", "layout.arrange", "layout.near-miss")])
+def test_shipped_examples_show_what_their_description_says(name, capability, expected):
+    from pathlib import Path
+    doc = SPTDocument.open(Path(__file__).resolve().parents[1] / "examples" / name)
+    assert expected in codes(run(doc, capability)[2])
