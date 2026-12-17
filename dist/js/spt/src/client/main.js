@@ -135,7 +135,7 @@ function render(next) {
     $("sizeLabel").textContent = `${canvas.width} × ${canvas.height} pt`;
     surface.style.setProperty("--ratio", String(canvas.width / canvas.height));
     const link = select("linkTarget").value;
-    select("linkTarget").replaceChildren(new Option("No link", ""), ...(historyReturn ? [new Option("Return to previous visit", "@return")] : []), ...(declarativeInteractions ? [new Option("Ordered interaction (edit below)", "@sequence")] : []), ...listLabels());
+    select("linkTarget").replaceChildren(new Option("No link", ""), ...(historyReturn ? [new Option("Return to previous visit", "@return")] : []), ...(declarativeInteractions ? [Object.assign(new Option("Ordered interaction (edit below)", "@sequence"), {disabled:true})] : []), ...listLabels());
     if (drafts.has("linkTarget"))
         select("linkTarget").value = link;
     paintSelection();

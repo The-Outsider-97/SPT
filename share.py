@@ -253,7 +253,7 @@ def _segments(document, slide_id, timeline, budget=None):
 
 def show_data(document):
     slides, images, sounds = [], set(), set()
-    variables = getattr(document, "session_variables", [])
+    variables = getattr(document, "session_runtime_variables", [])
     bindings = []
     from src.utils.presentation_formats.spt_container import FEATURES
     if "declarative-interactions-v1" in FEATURES:

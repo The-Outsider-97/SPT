@@ -3,7 +3,7 @@
 export type Scalar = boolean | number | string;
 export type ScalarKind = "boolean" | "number" | "string";
 export type Expr = { literal: Scalar } | { var: string } | { op: string; args: Expr[] };
-export type Variable = { id: string; name: string; type: ScalarKind; default?: Scalar; derived?: Expr; min?: number; max?: number };
+export type Variable = { id: string; name: string; type: ScalarKind; default?: Scalar; derived?: Expr; source?: {dataset:string;column:string;row:number}; min?: number; max?: number };
 export type Binding = { text?: Expr; visible?: Expr };
 export type Step = { op: "set"; variable: string; value: Expr } | { op: "navigate"; slide_id: string } |
   { op: "feedback"; value: Expr } | { op: "return" | "cue" | "dismiss_feedback" };

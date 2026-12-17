@@ -4,6 +4,7 @@ import { draw } from "./scene.js";
 import type { Scene } from "./scene.js";
 import type { Editor, Op } from "./types.js";
 import type { Variable, Expr, Scalar, ScalarKind, Sequence, Binding, Step, Values } from "./interaction-runtime.js";
+type Dataset = { id: string; name: string; rows: number; columns: {key:string; name:string; type:string}[] };
 type Version = { generation: string; revision: number };
 type Graph = { start: string | null; edges: { from: string; to: string | null; kind: string; action?: string; object?: string }[]; usage: Record<string, {count:number; items: {slide?:string; object?:string; variable?:string; kind:string}[]}> };
 type Rehearsal = { scene: Scene | null; slide_id: string; cue: number; cue_count: number; ended?: boolean; feedback?: string; session_values?: Values; session_names?: Record<string,string>; trace: {event:string; slide:string; sequence:number}[] };
@@ -59,9 +60,9 @@ function expression(seed: Expr, vars: Variable[], depth = 1): Control<Expr> {
   return {el,read:()=>read()};
 }
 
-async function variableDialog(seed: Variable, earlier: Variable[]): Promise<Variable | null> {
+async function variableDialog(seed: Variable, earlier: Variable[], datasets: Dataset[]): Promise<Variable | null> {
   const name=h("input",{value:seed.name,attrs:{maxlength:80}}), kind=control(types,seed.type);
-  const mode=control([["default","Mutable · default value"],["derived","Derived · read only"]],seed.derived?"derived":"default");
+  const mode=control([["default","Mutable · default value"],["derived","Derived · read only"],["source","Shared dataset cell · read only"]],seed.source?"source":seed.derived?"derived":"default");
   const min=h("input",{type:"number",step:"any",value:seed.min===undefined?"":String(seed.min)});
   const max=h("input",{type:"number",step:"any",value:seed.max===undefined?"":String(seed.max)});
   const bounds=h("div",{class:"field-row"},labelled("Minimum (optional)",min),labelled("Maximum (optional)",max));
@@ -69,11 +70,23 @@ async function variableDialog(seed: Variable, earlier: Variable[]): Promise<Vari
   function refresh(keep=false) {
     const t=kind.value as ScalarKind;
     bounds.hidden=t!=="number";
-    if(mode.value==="derived"){
+    if(mode.value==="source"){
+      const dataset=control(datasets.map(d=>[d.id,d.name]),keep&&seed.source?seed.source.dataset:datasets[0]?.id??"");
+      const column=control([],""), row=h("input",{type:"number",min:1,step:1,value:String(keep&&seed.source?seed.source.row+1:1)});
+      function columns(remember=false){
+        const d=datasets.find(d=>d.id===dataset.value);
+        column.replaceChildren(...(d?.columns??[]).map(c=>h("option",{value:c.key,text:c.name+" ("+c.type+")"})));
+        if(remember&&seed.source)column.value=seed.source.column;
+        row.max=String(d?.rows??0);
+      }
+      columns(keep);dataset.onchange=()=>columns();
+      body.replaceChildren(labelled("Dataset",dataset),labelled("Column",column),labelled("Row number (one-based)",row));
+      read=()=>{if(!dataset.value||!column.value||!Number.isInteger(row.valueAsNumber)||row.valueAsNumber<1)throw Error("Select an existing dataset cell.");return {source:{dataset:dataset.value,column:column.value,row:row.valueAsNumber-1}};};
+    }else if(mode.value==="derived"){
       const e=expression(keep && seed.derived ? seed.derived : {literal:t==="number"?0:t==="boolean"?false:""},earlier);
       body.replaceChildren(e.el); read=()=>({derived:e.read()});
     }else{
-      const e=literal(t,keep && typeof seed.default===t ? seed.default : t==="number"?0:t==="boolean"?false:"");
+      const e=literal(t,keep && seed.default !== undefined && typeof seed.default===t ? seed.default : t==="number"?0:t==="boolean"?false:"");
       body.replaceChildren(labelled("Initial value",e.el));read=()=>({default:e.read()});
     }
   }
@@ -95,7 +108,7 @@ function stepsEditor(seed: Step[], vars: Variable[], slides: [string,string][]):
     let read: ()=>Step;
     function refresh(keep=false){
       if(op.value==="set"){
-        const mutable=vars.filter(v=>!v.derived), variable=control(mutable.map(v=>[v.id,v.name]),keep&&step.op==="set"?step.variable:mutable[0]?.id??"");
+        const mutable=vars.filter(v=>!v.derived&&!v.source), variable=control(mutable.map(v=>[v.id,v.name]),keep&&step.op==="set"?step.variable:mutable[0]?.id??"");
         const e=expression(keep&&step.op==="set"?step.value:{literal:0},vars);
         body.replaceChildren(labelled("Set",variable),e.el);read=()=>{if(!variable.value)throw Error("Choose a mutable variable.");return {op:"set",variable:variable.value,value:e.read()};};
       }else if(op.value==="feedback"){
@@ -134,16 +147,16 @@ export function interactionTools(editor: Editor) {
   }
   async function variables(){
     await editor.edit();
-    const v=version(), items=records(), graph=await editor.api.get<Graph>("/interaction/graph",v), list=h("div",{class:"interaction-list"});
+    const v=version(), items=records(), graph=await editor.api.get<Graph>("/interaction/graph",v), datasets=(await editor.api.get<{datasets:Dataset[]}>("/smart/datasets")).datasets, list=h("div",{class:"interaction-list"});
     if(!current(v))throw Error("The presentation changed.");
     function render(){
-      list.replaceChildren(...items.map((item,i)=>h("div",{class:"interaction-node"},h("strong",{text:item.name+" · "+item.type+(item.derived?" · derived":"")}),
+      list.replaceChildren(...items.map((item,i)=>h("div",{class:"interaction-node"},h("strong",{text:item.name+" · "+item.type+(item.source?" · dataset cell":item.derived?" · derived":"")}),
         note((graph.usage[item.id]?.count??0)+" authored uses at opening"),
-        h("div",{class:"row"},button("Edit",()=>{void variableDialog(item,items.slice(0,i)).then(r=>{if(r){items[i]=r;render();}});}),
+        h("div",{class:"row"},button("Edit",()=>{void variableDialog(item,items.slice(0,i),datasets).then(r=>{if(r){items[i]=r;render();}});}),
           button("Up",()=>{if(i>0){[items[i-1],items[i]]=[items[i],items[i-1]];render();}}),
           button("Down",()=>{if(i+1<items.length){[items[i+1],items[i]]=[items[i],items[i+1]];render();}}),
           button("Remove",()=>{items.splice(i,1);render();})))) ,
-        button("Add variable",()=>{if(items.length<64)void variableDialog({id:crypto.randomUUID(),name:"",type:"number",default:0},items).then(r=>{if(r){items.push(r);render();}});}));
+        button("Add variable",()=>{if(items.length<64)void variableDialog({id:crypto.randomUUID(),name:"",type:"number",default:0},items,datasets).then(r=>{if(r){items.push(r);render();}});}));
     }
     render();
     openDialog({title:"Session variables",size:"wide",body:[note("One show-local scope. Reorder definitions before referencing them. Native validation refuses dangling references."),list],
