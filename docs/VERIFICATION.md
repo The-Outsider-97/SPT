@@ -970,3 +970,5 @@ because the execution container cannot resolve github.com to clone the paired
 repositories. Do not treat this result as end-to-end qualification.
 The checked-in JS was synchronized manually; regenerate dist/build.json and
 all dist output with the real TypeScript build. Do not bypass release_check.
+
+The 12 automatic vectors also passed in a local Python interpreter using fingerprint-verified extracted native planner/evaluator source and fixture content. This was an isolated source test, not a loaded native package or application. New automatic-web and automatic-live browser stages plus the editable example generator remain to be executed in the paired checkout.

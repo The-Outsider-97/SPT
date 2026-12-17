@@ -32,6 +32,39 @@ const [url,root,stage]=process.argv.slice(2);
    await $("#canvas image").first().waitFor();
  };
  try {
+  if(stage==="automatic-web" || stage==="automatic-live"){
+    const live=stage==="automatic-live", feedback=live?"#endMessage":"#interactionFeedback";
+    if(live){
+      await click("present");
+      await page.waitForURL("**/present.html");
+    }else{
+      await page.emulateMedia({reducedMotion:"no-preference"});
+      await page.goto(require("node:url").pathToFileURL(path.join(root,"automatic.html")).href);
+      await click("start");
+    }
+    const message=async value=>await page.waitForFunction(([selector,value])=>document.querySelector(selector)?.textContent===value,[feedback,value]);
+    await message("Count changed.");
+    assert.equal(await page.getByRole("link",{name:"Entry increments count",exact:true}).count(),0);
+    await page.getByRole("link",{name:"Increment count",exact:true}).press("Enter");
+    await page.waitForFunction(()=>[...document.querySelectorAll("#screen [data-object]")].some(n=>n.textContent.trim()==="2"));
+    const next=()=>live?$('[data-control="next"]').click():click("next");
+    await next();
+    await message("Cue settled.");
+    await next();
+    await message("Departed.");
+    if(live) await $('[data-control="back"]').click(); else await click("back");
+    await message("Count changed.");
+    await page.waitForFunction(()=>[...document.querySelectorAll("#screen [data-object]")].some(n=>n.textContent.trim()==="3"));
+    if(live){
+      const audience=await page.evaluate(async()=>(await (await fetch("/api/show/frame?view=audience")).json()).data);
+      assert.equal("session_values" in audience,false);
+      assert.equal("automatic_trace" in audience,false);
+      await click("exit");
+    }
+    assert.deepEqual(errors,[]);
+    console.log(stage+" passed");
+    return;
+  }
   if(stage==="quiz-web" || stage==="scenario-web"){
     await page.emulateMedia({reducedMotion:"reduce"});
     await page.goto(require("node:url").pathToFileURL(path.join(root,stage.replace("-web",".html"))).href);

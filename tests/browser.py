@@ -88,6 +88,13 @@ def run(agents=False):
                 (root/(label+".html")).write_bytes(share.build(deck,"web",options={},client_dir=app/"dist")[0])
                 with serve(root/label, deck) as url:
                     subprocess.run(["node", script, url, str(root), label+"-web"], check=True, timeout=100)
+        if "automatic-interactions-v1" in FEATURES:
+            from applications.spt.examples.make_automatic_events import automatic_deck
+            deck = automatic_deck()
+            (root/"automatic.html").write_bytes(share.build(deck,"web",options={},client_dir=app/"dist")[0])
+            with serve(root/"automatic",deck) as url:
+                for stage in ("automatic-web","automatic-live"):
+                    subprocess.run(["node",script,url,str(root),stage],check=True,timeout=100)
         for stage in ("show", "author", "restart", "web", "review"):
             deck = show if stage == "show" else review_deck() if stage == "review" else None
             with serve(root / "checks" if stage == "review" else root, deck) as url:
