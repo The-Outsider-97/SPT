@@ -644,6 +644,14 @@ const commandInfo: Record<string, CommandInfo> = {
   insertShape: { label: "Insert shape", category: "Insert" },
   insertImage: { label: "Insert image", category: "Insert", aliases: "picture photo" },
   insertModel: { label: "Insert 3D model", category: "Insert", aliases: "sgeo mesh" },
+  insertChart: { label: "Insert chart", category: "Data", aliases: "graph visualization" },
+  editChart: { label: "Edit selected chart", category: "Data" },
+  insertTable: { label: "Insert table", category: "Data", aliases: "grid" },
+  editTable: { label: "Edit selected table", category: "Data" },
+  insertDiagram: { label: "Insert diagram", category: "Data", aliases: "flow process" },
+  editDiagram: { label: "Edit selected diagram", category: "Data" },
+  slideChecks: { label: "Check slide structure", category: "Review" },
+  privacyCheck: { label: "Review privacy", category: "Review" },
   findText: { label: "Find and replace text", category: "Editing", shortcut: "Ctrl+H" },
   copyObjects: { label: "Copy objects", category: "Editing", shortcut: "Ctrl+C" },
   paste: { label: "Paste", category: "Editing", shortcut: "Ctrl+V" },
@@ -686,7 +694,7 @@ commands.register("groupObjects", group, undefined, { label: "Group objects", ca
 commands.register("ungroupObjects", ungroup, undefined, { label: "Ungroup objects", category: "Editing", shortcut: "Ctrl+Shift+G" }, () => canUngroup(chosen()) ? undefined : "Select an unlocked group.");
 commands.register("cutObjects", () => copies.copyObjects(true), undefined, { label: "Cut selected objects", category: "Editing", shortcut: "Ctrl+X" }, () => editableSelection() ? undefined : "Select unlocked objects.");
 commands.register("duplicateObjects", () => copies.duplicateObjects(), undefined, { label: "Duplicate selected objects", category: "Editing", shortcut: "Ctrl+D" }, () => selection.size ? undefined : "Select objects first.");
-commands.register("selectAll", () => setSelection(model.slide.object_ids), undefined, { label: "Select all objects", category: "Editing", shortcut: "Ctrl+A" });
+commands.register("selectAll", () => setSelection(model.slide.elements.filter(o => !o.edit_hidden && o.visible !== false).map(o => o.id)), undefined, { label: "Select all visible objects", category: "Editing", shortcut: "Ctrl+A" });
 on("commandSearch", commandSearch);
 on("fromDocument", () => agents.fromDocument());
 const smartTools = smart(editor, () => select("reviewScope"));
@@ -716,6 +724,12 @@ on("insertText", () => addObject("text"));
 on("findText", () => finder.show(true));
 on("insertShape", () => void shapesTool.show());
 on("insertImage", insertImage);
+on("insertChart", () => dataTools.chartDialog());
+on("editChart", dataTools.editChart);
+on("insertTable", dataTools.insertTable);
+on("editTable", () => dataTools.tableDialog());
+on("insertDiagram", () => dataTools.diagramDialog());
+on("editDiagram", dataTools.editDiagram);
 on("insertModel", insertModel);
 on("modelOptions", modelOptions);
 on("arrange", () => arrange({ axis: select("axis").value, mode: select("alignment").value }));
