@@ -124,9 +124,10 @@ export function workspaceTools(panels: Record<Side, Panel>, inspectorSearch: HTM
     }
   }
   inspectorSearch.addEventListener("input", filter);
+  function clearFilter(): void { inspectorSearch.value = ""; filter(); }
   function reset(): void {
-    prefs = defaults(); inspectorSearch.value = ""; filter(); restore(); save();
+    prefs = defaults(); clearFilter(); restore(); save();
   }
   restore();
-  return { reset };
+  return { reset, clearFilter };
 }
