@@ -11,7 +11,7 @@ export function slideList(editor: Editor, list: HTMLElement, copies: Clipboard) 
   const previews = new Map<string, Scene>();
   let previewRevision = "";
   let observer: IntersectionObserver | undefined;
-  let queue: SVGSVGElement[] = [];
+  let queue: {node: SVGSVGElement; revision: string}[] = [];
   let loading = 0;
   const signature = () => editor.model.generation + "/" + editor.model.revision;
   const position = (id: string) => editor.model.slides.findIndex((s) => s.id === id);
@@ -40,10 +40,9 @@ export function slideList(editor: Editor, list: HTMLElement, copies: Clipboard) 
 
   async function load(): Promise<void> {
     while (loading < 2 && queue.length) {
-      const node = queue.shift()!;
+      const {node, revision} = queue.shift()!;
       const id = node.dataset["slide"]!;
-      if (!node.isConnected) continue;
-      const revision = signature();
+      if (!node.isConnected || revision !== signature()) continue;
       loading++;
       editor.api.get<Scene>("/previews/" + id, editor.version())
         .then((scene) => {
@@ -54,6 +53,23 @@ export function slideList(editor: Editor, list: HTMLElement, copies: Clipboard) 
         })
         .catch(() => { /* The slide title is always there when a preview is stale. */ })
         .finally(() => { loading--; void load(); });
+    }
+  }
+
+  /** Shared revision-bound thumbnail loader for the slide list and interaction graph. */
+  function preview(node: SVGSVGElement, id: string, lazy = false): void {
+    node.dataset["slide"] = id;
+    if (previewRevision !== signature()) {
+      previews.clear();
+      previewRevision = signature();
+    }
+    const cached = previews.get(id);
+    if (id === editor.model.slide.id) display(node, editor.model.scene);
+    else if (cached) display(node, cached);
+    else if (lazy && observer) observer.observe(node);
+    else {
+      queue.push({node, revision: signature()});
+      void load();
     }
   }
 
@@ -194,7 +210,7 @@ export function slideList(editor: Editor, list: HTMLElement, copies: Clipboard) 
       for (const entry of entries)
         if (entry.isIntersecting) {
           observer!.unobserve(entry.target);
-          queue.push(entry.target as SVGSVGElement);
+          queue.push({node: entry.target as SVGSVGElement, revision: signature()});
         }
       void load();
     });
@@ -212,14 +228,12 @@ export function slideList(editor: Editor, list: HTMLElement, copies: Clipboard) 
           if (pick(slide.id, event)) { paintPicks(); editor.templatesChanged?.(); } else void editor.switchTo(slide.id);
         } },
       }, thumb as unknown as Node, label(slide, i), tag(slide));
-      if (slide.id === selected) display(thumb, editor.model.scene);
-      else if (previews.has(slide.id)) display(thumb, previews.get(slide.id)!);
-      else observer!.observe(thumb);
+      preview(thumb, slide.id, true);
       return h("li", { class: (slide.hidden ? "skipped" : "") + (picked.has(slide.id) ? " picked" : ""), attrs: { draggable: "true", "data-slide": slide.id } }, button);
     }));
     const current = list.querySelector<HTMLButtonElement>('[aria-current="true"]');
     current?.scrollIntoView({ block: "nearest" });
     if (hadFocus) current?.focus({ preventScroll: true });
   }
-  return { render, shift, picks };
+  return { render, shift, picks, preview };
 }
