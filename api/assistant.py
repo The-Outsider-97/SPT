@@ -6,6 +6,7 @@ from applications.tools.errors import BadRequest
 from applications.tools.slai import find_slai_root
 
 from ..app.settings import UPLOAD_LIMIT
+from ..intelligence.disclosure import extra_texts
 from ..review import Scope, corrections, deck_texts, slide_checks
 from .routing import check_session, route
 
@@ -26,6 +27,7 @@ def assistant_status(app, req):
 
 @route("POST", "assistant/outline", locked=False)
 def read_document(app, req):
+    app.desk.policy.require_agents()
     with app.lock:
         check_session(app, req)
         if "generation" in req.query or "revision" in req.query:
@@ -52,22 +54,15 @@ def add_outline(app, req):
                 or len(set(picks)) != len(picks)):
             raise BadRequest("Choose at least one slide and select each slide once.")
         doc = app.document
-        before = doc.revision
         operations, added = _outline_operations(doc, outline, picks, data.get("slide"))
-        event, local = app.apply_assistant(outline, operations, "slides.imported", "slai.reader_agent")
+        app.desk.policy.require_agents()
+        event, local = app.apply_assistant(
+            outline, operations, "slides.imported", "slai.reader_agent",
+            provenance={"source": outline["name"], "sha256": outline["sha256"], "slides": len(added),
+                        "pages": [i + 1 for i in picks], "partial": bool(outline.get("partial") or outline.get("truncated"))})
         app.show = None
-        state, deck, after = app.state(added[0]), doc.document_id, doc.revision
-    state["audit"] = app.assistant.record(
-        "slides.imported",
-        "slai.reader_agent",
-        deck,
-        before,
-        after,
-        {"source": outline["name"], "sha256": outline["sha256"], "slides": len(added),
-         "pages": [i + 1 for i in picks], "partial": bool(outline.get("partial") or outline.get("truncated")),
-         "proposal_digest": outline["digest"]},
-        event_id=event,
-    )
+        state = app.state(added[0])
+    state["audit"] = app.desk.deliver_provenance(event)
     state["audit"].update(local=local, event_id=event)
     return state
 
@@ -151,6 +146,7 @@ def review_slides(app, req):
 
 @route("POST", "assistant/proofread", locked=False)
 def proofread(app, req):
+    app.desk.policy.require_agents()
     data = req.json()
     ignore = data.get("ignore", [])
     if not isinstance(ignore, list):
@@ -181,31 +177,29 @@ def correct(app, req):
         check_session(app, req)
         report = app.proposal(data, "language", "report_id")
         doc = app.document
-        before = doc.revision
         operations, count = corrections(doc, report, data.get("fixes"))
         actor = "slai.language_agent" if any(p.startswith("SLAI ") for p in report["providers"]) else "slai.writer"
-        event, local = app.apply_assistant(report, operations, "text.corrected", actor)
+        app.desk.policy.require_agents()
+        event, local = app.apply_assistant(
+            report, operations, "text.corrected", actor,
+            provenance={"corrections": count, "scope": report["scope"], "language": report["language"], "providers": report["providers"]})
         app.show = None
-        state, deck, after = app.state(data.get("slide")), doc.document_id, doc.revision
+        state = app.state(data.get("slide"))
     state["corrected"] = count
-    state["audit"] = app.assistant.record(
-        "text.corrected", actor, deck, before, after,
-        {"corrections": count, "scope": report["scope"], "language": report["language"], "providers": report["providers"],
-         "proposal_digest": report["digest"]},
-        event_id=event,
-    )
+    state["audit"] = app.desk.deliver_provenance(event)
     state["audit"].update(local=local, event_id=event)
     return state
 
 
 @route("POST", "assistant/privacy", locked=False)
 def privacy(app, req):
+    app.desk.policy.require_agents()
     data = req.json()
     with app.lock:
         check_session(app, req)
         app.check(data)
         scope = Scope.parse(data)
-        texts = deck_texts(app.document, privacy=True, scope=scope)
+        texts = deck_texts(app.document, privacy=True, scope=scope) + extra_texts(app.document, scope)
         version = {"generation": app.generation, "revision": app.document.revision}
     result = app.assistant.privacy(texts, revalidate=_revalidate(app, req, version))
     with app.lock:
@@ -218,7 +212,7 @@ def privacy(app, req):
     result["coverage"] = {
         "scope": scope.kind, "submitted_blocks": categories,
         "uninspected": ["image pixels and OCR", "image and embedded-file metadata", "embedded file contents",
-                        "link destinations", "other chart metadata", "package and export metadata"],
+                        "other chart metadata", "package and export metadata"],
         "complete": False,  # text entity detection never certifies a portable export
     }
     return result

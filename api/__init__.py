@@ -5,6 +5,6 @@ Importing this package registers routes but never creates a server or loads prov
 """
 
 from .routing import ROUTES
-from . import documents, workspace, authoring, assistant, playback
+from . import documents, workspace, authoring, assistant, playback, smart
 
 __all__ = ["ROUTES"]

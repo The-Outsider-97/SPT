@@ -32,7 +32,7 @@ def test_legacy_imports_reference_the_same_implementation():
 
 def test_route_inventory_is_unique_and_keeps_legacy_and_scoped_aliases():
     entries = ROUTES.routes
-    assert len(entries) == 140
+    assert len(entries) == 160
     assert len({(method, regex.pattern) for method, regex, _ in entries}) == len(entries)
     for method, regex, handler in entries:
         assert getattr(server, handler.__name__) is handler
@@ -101,7 +101,7 @@ def test_application_state_can_import_without_registering_http_routes():
          "assert 'applications.spt.api' not in sys.modules; "
          "from applications.spt.api import ROUTES; "
          "from applications.spt.app.runtime import make_server; "
-         "assert len(ROUTES.routes) == 140"],
+         "assert len(ROUTES.routes) == 160"],
         cwd=settings.ROOT.parent.parent, capture_output=True, text=True, timeout=30,
     )
     assert result.returncode == 0, result.stderr

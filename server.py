@@ -92,6 +92,18 @@ from .api.assistant import (
     history,
     assistant_local_history,
 )
+from .api.smart import (
+    smart_inventory,
+    smart_probe,
+    smart_run,
+    smart_document,
+    smart_task,
+    smart_cancel,
+    smart_preview,
+    smart_apply,
+    smart_datasets,
+    smart_dataset,
+)
 from .api.playback import (
     start_show,
     frame,

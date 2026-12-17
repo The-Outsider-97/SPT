@@ -79,6 +79,10 @@ class Workspace:
                   after_revision INTEGER);
                 CREATE INDEX IF NOT EXISTS assistant_intents_document
                   ON assistant_intents(document, created);
+                CREATE TABLE IF NOT EXISTS assistant_outbox(
+                  event TEXT PRIMARY KEY, kind TEXT NOT NULL, agent TEXT NOT NULL, document TEXT NOT NULL,
+                  before_revision INTEGER NOT NULL, after_revision INTEGER, payload TEXT NOT NULL,
+                  status TEXT NOT NULL CHECK(status IN ('held','pending','delivered')), attempts INTEGER NOT NULL DEFAULT 0);
                 CREATE TABLE IF NOT EXISTS favorites(
                   document TEXT PRIMARY KEY, title TEXT NOT NULL, name TEXT NOT NULL, pinned REAL NOT NULL, position INTEGER NOT NULL);
             """)
@@ -199,13 +203,33 @@ class Workspace:
         finally:
             db.close()
 
-    def assistant_intent(self, event, document, generation, revision, kind, proposal_digest, operation_digest, actor):
-        """Persist the authorized intent before mutating a deck; no content or credentials."""
+    def assistant_intent(self, event, document, generation, revision, kind, proposal_digest, operation_digest, actor,
+                         provenance=None):
+        """Persist the authorized intent before mutating a deck; no credentials.
+
+        ``provenance`` is the payload of the audit event owed for this change. It is written in the same transaction,
+        held until the change is known to have been applied, and then delivered (and re-delivered) by event id.
+        """
         with self.db() as db:
             db.execute(
                 "INSERT INTO assistant_intents VALUES (?,?,?,?,?,?,?,?,?,'pending',NULL)",
                 (event, document, generation, revision, kind, proposal_digest, operation_digest, actor, time.time()),
             )
+            if provenance is not None:
+                db.execute(
+                    "INSERT INTO assistant_outbox(event,kind,agent,document,before_revision,payload,status) VALUES (?,?,?,?,?,?,'held')",
+                    (event, kind, actor, document, revision, json.dumps(provenance, sort_keys=True, allow_nan=False)),
+                )
+
+    def outbox_pending(self, limit=50):
+        with self.db() as db:
+            return [{**dict(row), "payload": json.loads(row["payload"])} for row in db.execute(
+                "SELECT * FROM assistant_outbox WHERE status='pending' ORDER BY attempts, rowid LIMIT ?", (limit,))]
+
+    def outbox_result(self, event, delivered):
+        with self.db() as db:
+            db.execute("UPDATE assistant_outbox SET status=?, attempts=attempts+1 WHERE event=? AND status='pending'",
+                       ("delivered" if delivered else "pending", event))
 
     def assistant_outcome(self, event, status, after=None):
         if (status not in {"applied", "rejected"} or
@@ -220,6 +244,10 @@ class Workspace:
             ).rowcount
             if changed != 1:
                 raise Conflict("The assistant audit intent is not pending or its outcome revision does not match.")
+            if status == "applied":
+                db.execute("UPDATE assistant_outbox SET status='pending', after_revision=? WHERE event=? AND status='held'", (after, event))
+            else:
+                db.execute("DELETE FROM assistant_outbox WHERE event=? AND status='held'", (event,))
 
     def assistant_history(self, document):
         with self.db() as db:

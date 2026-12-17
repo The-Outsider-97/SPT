@@ -18,8 +18,7 @@ WHERE = {
     "alt": "Image description", "table": "Table", "category": "Chart category", "series": "Chart series",
     "equation": "Equation", "comment": "Comment", "name": "Object name", "source": "Source file",
     "slide": "Slide", "object": "Object", "chart_value": "Chart value", "chart_title": "Chart title",
-    "chart_unit": "Chart unit", "chart_point": "Chart point",
-}
+    "chart_unit": "Chart unit", "chart_point": "Chart point", "link": "Link address", "dataset": "Shared data"}
 
 
 @dataclass(frozen=True)
