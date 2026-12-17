@@ -1419,10 +1419,21 @@ def privacy(app, req):
     data = req.json()
     with app.lock:
         app.check(data)
-        texts = deck_texts(app.document, privacy=True, scope=Scope.parse(data))
+        scope = Scope.parse(data)
+        texts = deck_texts(app.document, privacy=True, scope=scope)
     result = app.assistant.privacy(texts)
     with app.lock:
         app.check(data)
+    categories = {}
+    for item in texts:
+        field = item["where"]
+        categories[field] = categories.get(field, 0) + 1
+    result["coverage"] = {
+        "scope": scope.kind, "submitted_blocks": categories,
+        "uninspected": ["image pixels and OCR", "image and embedded-file metadata", "embedded file contents",
+                        "link destinations", "other chart metadata", "package and export metadata"],
+        "complete": False,  # text entity detection never certifies a portable export
+    }
     return result
 
 
