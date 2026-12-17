@@ -5,7 +5,7 @@ import { transitionFrame } from "./transitions.js";
 
 interface Cue { key: string; asset_id: string; volume: number; age: number }
 interface Frame {
-  feedback?: string; session_values?: Record<string, string | number | boolean>;
+  feedback?: string; session_values?: Record<string, string | number | boolean>; session_names?: Record<string,string>;
   music?: { asset_id: string; volume: number; loop: boolean } | null; sounds?: Cue[];
   idle?: boolean; show_id?: string; sequence: number; moving?: boolean; ended?: boolean; blank?: boolean; paused?: boolean;
   slide_id: string; title: string; number: number; total: number; cue: number; cue_count: number; notes: any[];
@@ -112,7 +112,7 @@ function paint(frame: Frame): void {
     for (const [action, pressed] of [["blank", frame.blank], ["pause", frame.paused]] as const)
       document.querySelector(`[data-control=${action}]`)!.setAttribute("aria-pressed", String(Boolean(pressed)));
     $("showStatus").textContent = "";
-    $("sessionValues").textContent = frame.session_values ? JSON.stringify(frame.session_values, null, 2) : "";
+    $("sessionValues").textContent = Object.entries(frame.session_values ?? {}).map(([id,value])=>(frame.session_names?.[id] ?? id)+": "+String(value)).join("\n");
   }
   $("endMessage").textContent = frame.ended && !frame.blank ? "End of presentation" : frame.feedback ?? "";
   if (!("scene" in frame)) return;

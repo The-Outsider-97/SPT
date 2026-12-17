@@ -506,3 +506,10 @@ dialog.morph-editor {width:min(69rem,95vw);max-width:95vw;max-height:92vh;paddin
 .smart-datasets { display: grid; gap: .75rem; }
 .smart-csv { width: 100%; font-family: ui-monospace, monospace; font-size: .85rem; resize: vertical; white-space: pre; }
 @media (max-width: 640px) { .smart-pair { grid-template-columns: 1fr; } }
+
+/* Native interaction workspace: use the shared dialog and field styles. */
+.interaction-list,.interaction-expression { display:grid; gap:.55rem; min-width:0; }
+.interaction-node,.interaction-step { border:1px solid currentColor; border-radius:6px; padding:.55rem; min-width:0; }
+.interaction-node legend { font-size:.8rem; }
+.interaction-edge { display:flex; flex-wrap:wrap; align-items:center; gap:.4rem; margin:.25rem 0; }
+.interaction-trace { white-space:pre-wrap; max-height:12rem; overflow:auto; overflow-wrap:anywhere; }

@@ -113,7 +113,7 @@ function paint(frame) {
         for (const [action, pressed] of [["blank", frame.blank], ["pause", frame.paused]])
             document.querySelector(`[data-control=${action}]`).setAttribute("aria-pressed", String(Boolean(pressed)));
         $("showStatus").textContent = "";
-        $("sessionValues").textContent = frame.session_values ? JSON.stringify(frame.session_values, null, 2) : "";
+        $("sessionValues").textContent = Object.entries(frame.session_values ?? {}).map(([id,value])=>(frame.session_names?.[id] ?? id)+": "+String(value)).join("\n");
     }
     $("endMessage").textContent = frame.ended && !frame.blank ? "End of presentation" : frame.feedback ?? "";
     if (!("scene" in frame))
