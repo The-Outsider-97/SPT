@@ -45,10 +45,27 @@ const [url,root,stage]=process.argv.slice(2);
     const message=async value=>await page.waitForFunction(([selector,value])=>document.querySelector(selector)?.textContent===value,[feedback,value]);
     await message("Count changed.");
     assert.equal(await page.locator('#screen .show-link[aria-label="Entry increments count"]').count(),0);
+    // A real pointer gesture starting on a control must never become slide advancement.
+    const pointer = await page.evaluate(() => {
+      const matrix = document.querySelector("#screen").getScreenCTM();
+      const p = (x,y) => {const a = new DOMPoint(x,y).matrixTransform(matrix);return {x:a.x,y:a.y};};
+      return {control:p(200,425),blank:p(850,450)};
+    });
+    for (const [from,to] of [[pointer.control,pointer.blank],[pointer.blank,pointer.control]]) {
+      await page.mouse.move(from.x,from.y);
+      await page.mouse.down();
+      await page.mouse.move(to.x,to.y,{steps:5});
+      await page.mouse.up();
+      await page.waitForTimeout(650);
+      assert.equal(await page.locator(feedback).textContent(),"Count changed.");
+      assert.ok(await page.locator("#screen").textContent().then(s=>s.includes("Automatic events")));
+      assert.equal(await page.locator('#screen .show-link[aria-label="Increment count"]').count(),1);
+      assert.ok(await page.locator("#screen [data-object]").evaluateAll(nodes=>nodes.some(n=>n.textContent.trim()==="1")));
+    }
     await page.getByRole("button",{name:"Increment count",exact:true}).press("Enter");
     await page.waitForFunction(()=>[...document.querySelectorAll("#screen [data-object]")].some(n=>n.textContent.trim()==="2"));
     const next=()=>live?$('[data-control="next"]').click():click("next");
-    await next();
+    await page.mouse.click(pointer.blank.x,pointer.blank.y);
     await message("Cue settled.");
     await next();
     await message("Departed.");

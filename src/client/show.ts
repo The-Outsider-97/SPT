@@ -1,6 +1,6 @@
 /** The presenter console and the audience window. Both poll the show that the local process is running. */
 import { ApiError, applyAppearance, createClient, normaliseAppearance, s, type Appearance } from "./kit.js";
-import { draw, notesOf, replaceShowFrame, setAssetSource, type Scene } from "./scene.js";
+import { draw, notesOf, guardShowPointer, replaceShowFrame, setAssetSource, type Scene } from "./scene.js";
 import { transitionFrame } from "./transitions.js";
 
 interface Cue { key: string; asset_id: string; volume: number; age: number }
@@ -169,6 +169,7 @@ for (const b of document.querySelectorAll<HTMLButtonElement>("[data-control]")) 
 $("exit").onclick = () => void control("stop");
 $("jump").onclick = () => void control("jump", showSlides.value);
 $("full").onclick = () => void $("stage").requestFullscreen().catch(report);
+guardShowPointer($("stage"));
 $("stage").onclick = () => void control("next");
 $("soundOn").onclick = (e) => { e.stopPropagation(); if (state) hear(state); $("soundOn").hidden = true; };
 $("mute").onclick = () => {

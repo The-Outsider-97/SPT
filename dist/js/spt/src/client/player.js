@@ -1,7 +1,7 @@
 /** The show inside an exported web page. It draws with the editor's own scene and transition code; the movement was
  *  sampled when the page was made, so nothing here needs the deck format or a server. */
 import { s } from "./kit.js";
-import { frameReader, draw, replaceShowFrame, setAssetSource, SLIDE_CSS } from "./scene.js";
+import { frameReader, draw, guardShowPointer, replaceShowFrame, setAssetSource, SLIDE_CSS } from "./scene.js";
 import { transitionFrame } from "./transitions.js";
 import { initial, plan, bindScene, dispatch } from "./interaction-runtime.js";
 const $ = (id) => document.getElementById(id);
@@ -280,6 +280,7 @@ function start() {
 }
 paint(sceneAt(deck.slides[page], 0, 0));
 $("start").onclick = (e) => { e.stopPropagation(); start(); };
+guardShowPointer(screen);
 screen.addEventListener("click", () => next());
 $("next").onclick = () => next();
 $("back").onclick = () => back();

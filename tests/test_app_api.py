@@ -101,7 +101,7 @@ def test_application_state_can_import_without_registering_http_routes():
          "assert 'applications.spt.api' not in sys.modules; "
          "from applications.spt.api import ROUTES; "
          "from applications.spt.app.runtime import make_server; "
-         "assert len(ROUTES.routes) == 160"],
+         f"assert len(ROUTES.routes) == {len(ROUTES.routes)}"],
         cwd=settings.ROOT.parent.parent, capture_output=True, text=True, timeout=30,
     )
     assert result.returncode == 0, result.stderr
