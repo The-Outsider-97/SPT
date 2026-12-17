@@ -513,3 +513,11 @@ dialog.morph-editor {width:min(69rem,95vw);max-width:95vw;max-height:92vh;paddin
 .interaction-node legend { font-size:.8rem; }
 .interaction-edge { display:flex; flex-wrap:wrap; align-items:center; gap:.4rem; margin:.25rem 0; }
 .interaction-trace { white-space:pre-wrap; max-height:12rem; overflow:auto; overflow-wrap:anywhere; }
+
+/* Search uses shared modal semantics; keep navigation results readable in narrow windows. */
+.command-palette { display: grid; gap: .55rem; min-width: 0; }
+.command-palette > input, .command-palette > select { width: 100%; box-sizing: border-box; }
+.command-results { display: grid; gap: .35rem; max-height: 48vh; overflow-y: auto; padding: 3px; }
+.command-results .command-result { display: grid; gap: .2rem; height: auto; min-height: 44px; text-align: left; justify-content: stretch; white-space: normal; overflow-wrap: anywhere; }
+.command-result[aria-disabled="true"] { opacity: .7; }
+.command-result:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
