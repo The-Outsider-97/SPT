@@ -44,14 +44,24 @@ def interaction_simulate(app, req):
     clock = [0.0]
     show = app.document.start_show(slide_id=data.get("slide"), reduced_motion=True, clock=lambda: clock[0])
     trace = []
+    show.frame(presenter=True)
     for event in events:
-        if (not isinstance(event, dict) or set(event) - {"action", "target"}
-                or event.get("action") not in ("next", "back", "activate", "jump")):
+        if (not isinstance(event, dict) or set(event) - {"action", "target", "seconds"}
+                or event.get("action") not in ("next", "back", "activate", "jump", "wait")):
             raise BadRequest("Unknown rehearsal event.")
-        clock[0] += 1.0
-        show.control(event["action"], target=event.get("target"), expected_sequence=show.sequence)
+        if event["action"] == "wait":
+            seconds = event.get("seconds", 1.0)
+            if type(seconds) not in (int, float) or not 0 <= seconds <= 60:
+                raise BadRequest("Rehearsal wait must be between zero and sixty seconds.")
+            clock[0] += seconds
+            show.frame(presenter=True)
+        else:
+            if "seconds" in event:
+                raise BadRequest("Only wait events have a duration.")
+            clock[0] += 1.0
+            show.control(event["action"], target=event.get("target"), expected_sequence=show.sequence)
         trace.append({"event": event["action"], "slide": show.slide_id, "sequence": show.sequence})
     frame = show.frame(presenter=True)
     # No notes, assets, agent work, live show mutations or authored changes.
     return {k: frame[k] for k in ("scene", "slide_id", "cue", "cue_count", "ended", "feedback",
-                                   "session_values", "session_names", "sequence") if k in frame} | {"trace": trace}
+                                   "session_values", "session_names", "interaction_error", "sequence") if k in frame} | {"trace": trace}

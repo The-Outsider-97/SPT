@@ -246,7 +246,9 @@ def _segments(document, slide_id, timeline, budget=None):
             for _, sound, at in sound_cues(timeline, end, clicks, False)
             if at >= start - 1e-9 and (number == 0 or at >= clicks[-1]["time"] - 1e-9)
         ]
-        segments.append({"frames": frames, "sounds": sounds, "step": step})
+        reduced_end = active_until(timeline, start, clicks, True)
+        segments.append({"frames": frames, "sounds": sounds, "step": step,
+                         "duration": end - start, "reduced_duration": max(0., reduced_end - start)})
         start = end + STEP
     return segments
 

@@ -6,7 +6,7 @@ import { transitionFrame } from "./transitions.js";
 import { initial, plan, bindScene, dispatch, type Variable, type Binding, type Sequence, type AutomaticEvent } from "./interaction-runtime.js";
 
 interface Cue { asset: string; volume: number; at: number }
-interface Segment { routes?: Record<string,FrameParts[]>; step?: number; frames: (Partial<Command>[] | null)[]; sounds: Cue[] }
+interface Segment { duration?: number; reduced_duration?: number; routes?: Record<string,FrameParts[]>; step?: number; frames: (Partial<Command>[] | null)[]; sounds: Cue[] }
 interface Page {
   id: string; hidden: boolean; scene: Scene; segments: Segment[]; automatic?: Sequence[];
   transition: { kind: string; duration: number; direction?: string; sound?: { asset_id: string; volume: number } };
@@ -35,7 +35,7 @@ let paintVersion = 0;
 const variables = deck.variables ?? [], bindings = deck.bindings ?? [];
 let values = initial(variables), feedback = "";
 let completedCue = 0;
-let eventError = "";
+let cueDeadline = Infinity;
 function automatic(event: AutomaticEvent) {
   const actions = deck.slides[page].automatic ?? [];
   if (!actions.some(a => a.trigger === event)) return;
@@ -44,16 +44,16 @@ function automatic(event: AutomaticEvent) {
     values = result.values; feedback = result.feedback;
     setFeedback(feedback);
   } catch (e) {
-    eventError = e instanceof Error ? e.message : String(e);
-    // Standalone shows have no presenter window; keep diagnostics in developer console.
-    console.warn("SPT automatic interaction:", eventError);
+    // Standalone shows have no presenter window. Keep details local and show a safe message.
+    console.warn("SPT automatic interaction:", e);
+    setFeedback("Automatic interaction failed. You can continue or go back.");
   }
 }
-function completeCue() {
-  if (!ended && part > completedCue) {
-    completedCue = part;
-    automatic("cue_complete");
-  }
+function syncCue(now = performance.now()): boolean {
+  if (ended || part <= completedCue || now < cueDeadline) return false;
+  completedCue = part;
+  automatic("cue_complete");
+  return true;
 }
 let lastPaint: { scene: Scene; outgoing?: Scene; progress: number } | undefined;
 const setFeedback = (message: string) => { $("interactionFeedback").textContent = message; };
@@ -116,11 +116,14 @@ function run(outgoing?: Scene, route?: FrameParts[]): void {
   const read = outgoing && route ? frameReader(outgoing, of.scene) : undefined;
   const length = Math.max(moving, reduce ? 0 : (segment.frames.length - 1) * step);
   const began = performance.now();
+  const cueLength = reduce ? (segment.reduced_duration ?? 0) : (segment.duration ?? (segment.frames.length - 1) * step);
+  cueDeadline = began + cueLength * 1000;
   routeStart=route && moving ? began : 0;
   let last = -1, painted=0;
   const tick = (now: number): void => {
     const seconds = Math.max(0, (now - began) / 1000), index = reduce ? segment.frames.length-1 : Math.floor(seconds / step);
-    if (index !== last || seconds < moving) {
+    const cueChanged = syncCue(now);
+    if (index !== last || seconds < moving || cueChanged) {
       if (seconds < moving && read && route) {
         const sample=Math.max(0, Math.round(seconds/moving*(route.length-1)));
         if (sample!==painted) paint(read(route[sample]));
@@ -130,12 +133,12 @@ function run(outgoing?: Scene, route?: FrameParts[]): void {
         last=index;
       }
     }
-    if (seconds <= length) animation = requestAnimationFrame(tick);
-    else { completeCue(); paint(settled(of, part)); }
+    if (seconds <= Math.max(length, cueLength)) animation = requestAnimationFrame(tick);
+    else paint(settled(of, part));
   };
   if (moving && read && route) paint(read(route[0]));
   else paint(sceneAt(of, part, reduce ? segment.frames.length-1 : 0), outgoing, moving ? 0 : 1);
-  if (length === 0) { completeCue(); paint(settled(of, part)); }
+  if (Math.max(length, cueLength) === 0) { syncCue(began); paint(settled(of, part)); }
   else animation = requestAnimationFrame(tick);
   $("where").textContent = `${page + 1} / ${deck.slides.length}`;
 }
@@ -153,6 +156,7 @@ function visit(target: number): void {
 function next(): void {
   if (!started) return start();
   if (ended) return;
+  syncCue();
   if (part + 1 < deck.slides[page]!.segments.length) { part++; return run(); }
   const target = deck.slides.findIndex((p, i) => i > page && !p.hidden);
   if (target >= 0) return visit(target);
@@ -167,6 +171,7 @@ function next(): void {
 }
 function back(returnVisit = false): void {
   if (!started) return;
+  syncCue();
   const departing=deck.slides[page];
   let reverse=false;
   if (ended) { ended = false; completedCue = part; automatic("slide_enter"); }
@@ -200,7 +205,8 @@ function back(returnVisit = false): void {
 }
 function follow(id: string, displayed: Scene): void {
   if (!started || ended) return;
-  const command = displayed.commands.find((c) => c.id === id && c.action && (c.style.opacity ?? 1) > 0);
+  if (syncCue() && lastPaint) paint(lastPaint.scene, lastPaint.outgoing, lastPaint.progress);
+  const command = bindScene(displayed, values).commands.find((c) => c.id === id && c.action && (c.style.opacity ?? 1) > 0);
   // A morph sample can contain outgoing objects. Only actions belonging to
   // the current authored slide may navigate from it.
   const authored = deck.slides[page]!.scene.commands.find((c) => c.id === id);
