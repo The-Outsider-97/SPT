@@ -5,7 +5,7 @@ import { recovery, type SaveState } from "./recovery.js";
 import { draftLog } from "./draftlog.js";
 import { richText } from "./richtext.js";
 import { findReplace } from "./findreplace.js";
-import { stylePanel } from "./styling.js";
+import { formatTools, stylePanel } from "./styling.js";
 import { layersPanel } from "./layers.js";
 import { shapeTool } from "./shapes.js";
 import { dataTool } from "./data.js";
@@ -179,6 +179,8 @@ function paintSelection(): void {
   button("modelOptions").hidden = !o || o.kind !== "sgeo" || !o.payload.view?.dynamic3d;
   button("modelOptions").disabled = !o || o.locked;
   button("interactionEdit").disabled = !o || o.locked || o.kind === "group" || Boolean(o.placeholder);
+  styleTool.panel();
+  formatButtons();
   if (!o) { void dataTools.panel(); return; }
   $("cropRow").hidden = o.kind !== "image";
   field("objectName", o.name);
@@ -193,7 +195,6 @@ function paintSelection(): void {
   field("objectText", o.payload.paragraphs ? textOf(o.payload) : "");
   void shapesTool.panel();
   void dataTools.panel();
-  styleTool.panel();
   const style = (model.scene.commands.find((c) => c.id === o.id)?.style || o.style) as any;
   field("color", hex(o.kind === "text" ? style.color : style.fill, o.kind === "text" ? "#172c25" : "#427865"));
   field("fontSize", style.font_size || 24);
@@ -528,6 +529,14 @@ const finder = findReplace(editor);
 const shapesTool = shapeTool(editor, coord);
 const dataTools = dataTool(editor, coord);
 const styleTool = stylePanel(editor, $("styleTools"));
+const formats = formatTools(editor, () => keys.recording() ? "Turn off keyframe recording before copying or applying formatting." :
+  inline ? "Finish the current text edit before changing formatting." : undefined, formatButtons);
+function formatButtons(): void {
+  for (const [id, reason] of [["copyFormat", formats.copyReason()], ["applyFormat", formats.applyReason()], ["resetFormat", formats.resetReason()]] as const) {
+    button(id).disabled = !!reason;
+    button(id).title = reason ?? (id === "copyFormat" ? "Copy formatting from one object" : id === "applyFormat" ? "Apply selected formatting categories" : "Reset selected style overrides to inherited values");
+  }
+}
 const layers = layersPanel(editor, $("layers"), { search: input("layerSearch"), isolate: button("layerIsolate"), note: $("layerNote") }, setSelection);
 const copies = clipboard(editor);
 const sections = sectionTools(editor, () => keys.recording() ? "Turn off keyframe recording before editing sections." : undefined);
@@ -660,6 +669,9 @@ const commandInfo: Record<string, CommandInfo> = {
   privacyCheck: { label: "Review privacy", category: "Review" },
   findText: { label: "Find and replace text", category: "Editing", shortcut: "Ctrl+H" },
   copyObjects: { label: "Copy objects", category: "Editing", shortcut: "Ctrl+C" },
+  copyFormat: { label: "Copy formatting", category: "Editing", aliases: "format painter attributes style" },
+  applyFormat: { label: "Apply formatting", category: "Editing", aliases: "format painter paste attributes style" },
+  resetFormat: { label: "Reset formatting to inherited", category: "Editing", aliases: "clear overrides style theme" },
   paste: { label: "Paste", category: "Editing", shortcut: "Ctrl+V" },
   deleteObject: { label: "Delete selected objects", category: "Editing", shortcut: "Delete" },
   undo: { label: "Undo", category: "Editing", shortcut: "Ctrl+Z" },
@@ -727,6 +739,9 @@ on("moveMenu", () => {
   ], { label: "Move slide" });
 });
 on("copyObjects", () => copies.copyObjects());
+on("copyFormat", formats.copy, formats.copyReason);
+on("applyFormat", formats.apply, formats.applyReason);
+on("resetFormat", formats.reset, formats.resetReason);
 on("paste", () => copies.paste());
 on("insertText", () => addObject("text"));
 on("findText", () => finder.show(true));
