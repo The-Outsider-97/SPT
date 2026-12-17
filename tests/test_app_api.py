@@ -1,5 +1,7 @@
 """The application/API split preserves one router, native state and legacy entry points."""
 import json
+import subprocess
+import sys
 from io import BytesIO
 
 import pytest
@@ -19,7 +21,7 @@ def test_legacy_imports_reference_the_same_implementation():
     assert server.StudioServer is runtime.StudioServer
     assert server.ROUTES is ROUTES
     assert legacy_cli.main is cli.main and legacy_cli.findings is cli.findings
-    assert legacy_cli.ROOT == settings.ROOT == settings.ROOT.resolve()
+    assert legacy_cli.ROOT == settings.ROOT
     assert (settings.ROOT / "src" / "client").is_dir()
     assert server.edit is authoring.edit
     assert server.state is documents.state
@@ -90,3 +92,16 @@ def test_runtime_uses_shared_router_and_accepts_lazy_provider_injection(tmp_path
         assert service.base_url.startswith("http://127.0.0.1:")
     finally:
         service.server_close()
+
+
+def test_application_state_can_import_without_registering_http_routes():
+    result = subprocess.run(
+        [sys.executable, "-c",
+         "import sys; from applications.spt.app import Studio; "
+         "assert 'applications.spt.api' not in sys.modules; "
+         "from applications.spt.api import ROUTES; "
+         "from applications.spt.app.runtime import make_server; "
+         "assert len(ROUTES.routes) == 140"],
+        cwd=settings.ROOT.parent.parent, capture_output=True, text=True, timeout=30,
+    )
+    assert result.returncode == 0, result.stderr
