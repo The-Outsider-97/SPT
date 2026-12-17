@@ -9,6 +9,8 @@ memory, for this task), which enforces the dependency order. Without it the same
 """
 from __future__ import annotations
 
+import re
+
 from dataclasses import dataclass
 from uuid import uuid4
 
@@ -28,6 +30,17 @@ class _Capability:
 
 CAPABILITY = _Capability()
 STEPS = ("read", "outline", "privacy", "language", "compose")
+# The two checks are optional, so nothing depends on them: a check that fails must not block the proposal.
+_ADDRESS = re.compile(r"\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b|\b(?:https?://|www\.)\S+", re.IGNORECASE)
+
+
+def prose(blocks):
+    """The same blocks without e-mail and web addresses, which a proofreader misreads as words."""
+    cleaned = [{**b, "text": _ADDRESS.sub(" ", b["text"])} for b in blocks]
+    return [b for b in cleaned if b["text"].strip()]
+
+
+NEEDS = {"read": (), "outline": ("read",), "privacy": ("outline",), "language": ("outline",), "compose": ("outline",)}
 
 
 class _Record:
@@ -38,8 +51,7 @@ class _Record:
         try:
             from src.agents.planning.revision_workflow import RevisionTask, RevisionWorkflowStore
             store = RevisionWorkflowStore(":memory:")
-            tasks = [RevisionTask(task_id=name, depends_on=STEPS[i - 1:i], reads=(), writes=(), capability=f"spt.{name}")
-                     for i, name in enumerate(STEPS)]
+            tasks = [RevisionTask(task_id=name, depends_on=NEEDS[name], capability=f"spt.{name}") for name in STEPS]
             plan = store.create_plan("spt-document-workflow", tasks, {}, plan_id=uuid4().hex)
             self.store, self.plan = store, plan["plan_id"] if isinstance(plan, dict) else plan.plan_id
         except Exception:                    # noqa: BLE001 - the record is optional; the order below is not
@@ -140,7 +152,7 @@ def run(task, assistant, policy, *, name, raw, brief, canvas, revalidate, root):
     def proof():
         if language not in ("en", "nl"):
             raise DependencyMissing("Proofreading is available for English and Dutch")
-        return assistant.proofread(blocks, None, root=root, language=language, revalidate=revalidate)
+        return assistant.proofread(prose(blocks), None, root=root, language=language, revalidate=revalidate)
     checked = step(3, "language", "Proofreading", proof)
     if checked is not None:
         ran += checked["providers"]

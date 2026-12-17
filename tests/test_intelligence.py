@@ -548,3 +548,22 @@ def test_shipped_examples_show_what_their_description_says(name, capability, exp
     from pathlib import Path
     doc = SPTDocument.open(Path(__file__).resolve().parents[1] / "examples" / name)
     assert expected in codes(run(doc, capability)[2])
+
+
+# ---------------------------------------------------------------------------------------------- Planning Agent record
+def test_a_failed_optional_check_does_not_block_the_recorded_workflow():
+    pytest.importorskip("src.agents.planning.revision_workflow")
+    from applications.spt.intelligence.workflow import _Record
+    record = _Record()
+    if record.store is None:
+        pytest.skip("the Planning Agent package is present but cannot run here")
+    for step, error in (("read", None), ("outline", None), ("privacy", "DependencyMissing"), ("language", None), ("compose", None)):
+        record.enter(step)
+        record.leave(step, error=error)
+    assert record.kind == "slai.planning.RevisionWorkflowStore"
+
+
+def test_addresses_are_not_sent_to_the_proofreader():
+    from applications.spt.intelligence.workflow import prose
+    blocks = [{"text": "Write to mira.jansen@example.com for access."}, {"text": "See https://example.com/a?b=1 first."}, {"text": "www.example.com"}]
+    assert [" ".join(b["text"].split()) for b in prose(blocks)] == ["Write to for access.", "See first."]
