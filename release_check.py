@@ -1,7 +1,7 @@
 """One command for the release gates: ``python -m applications.spt.release_check`` (``--quick`` leaves out the browser suites).
 
 It runs what the documentation says a release needs and reports what actually happened, including skipped tests, and exits
-with 1 if any gate failed. Nothing here is a substitute for running the suites on the platforms that matter: the report says
+with 1 unless every required gate passes. Quick mode is diagnostic, never a release pass. Nothing here is a substitute for running the suites on the platforms that matter: the report says
 which platform and which zlib built it, so a green result from one machine is not read as a green result for every machine.
 
 Gates, in order:
@@ -58,6 +58,8 @@ def environment():
         "platform": platform.platform(), "python": platform.python_version(), "zlib": f"{zlib.ZLIB_VERSION} (runtime {zlib.ZLIB_RUNTIME_VERSION})",
         "node": version(["node", "--version"]), "typescript": version([npx, "tsc", "--version"]) if npx else None,
         "git_head": version(["git", "-C", str(ROOT), "rev-parse", "HEAD"]),
+        "spt_git_head": version(["git", "-C", str(APP), "rev-parse", "HEAD"]),
+        "spt_changed_files": len((version(["git", "-C", str(APP), "status", "--short"]) or "").splitlines()),
         "git_changed_files": len((version(["git", "-C", str(ROOT), "status", "--short"]) or "").splitlines()),
     }
 
@@ -80,7 +82,10 @@ def gate_build():
         if code:
             return "failed", text.strip()
         stale = []
-        for built in sorted(Path(out).rglob("*.js")):
+        compiled = sorted(Path(out).rglob("*.js"))
+        if not compiled:
+            return "failed", "TypeScript produced no client modules."
+        for built in compiled:
             shipped = APP / "dist" / "js" / built.relative_to(out)
             if not shipped.is_file():
                 stale.append(f"missing {shipped.relative_to(APP).as_posix()}")
@@ -108,12 +113,16 @@ def gate_python(quick):
     skips = [line for line in text.splitlines() if line.startswith("SKIPPED")]
     detail = f"{summary} ({seconds} s)" + ("\n" + "\n".join(skips) if skips else "")
     failures = [line for line in text.splitlines() if line.startswith("FAILED")]
-    return ("passed" if code == 0 else "failed"), detail + ("\n" + "\n".join(failures) if failures else "")
+    incomplete = bool(skips or re.search(r"\d+ (?:skipped|xfailed|xpassed|deselected)", summary))
+    status = "failed" if code else "incomplete" if incomplete or summary == "no summary line" else "passed"
+    return status, detail + ("\n" + "\n".join(failures) if failures else "")
 
 
 def gate_node():
     code, text, seconds = run([sys.executable, "applications/spt/tests/browser.py"], env={"PYTHONPATH": str(ROOT)})
-    return ("passed" if code == 0 else "failed"), "\n".join(text.splitlines()[-6:]) + f"\n({seconds} s)"
+    skips = [line for line in text.splitlines() if re.search(r"\bSKIPPED\b", line, re.I)]
+    status = "failed" if code else "incomplete" if skips else "passed"
+    return status, "\n".join(text.splitlines()[-6:] + skips) + f"\n({seconds} s)"
 
 
 def main(argv=None):
@@ -125,16 +134,24 @@ def main(argv=None):
     gates = [("types", gate_types), ("build", gate_build), ("python", lambda: gate_python(args.quick))]
     if not args.quick:
         gates.append(("node", gate_node))
+    else:
+        gates.append(("node", lambda: ("incomplete", "Browser suites were left out (--quick).")))
     print(json.dumps(report["environment"], indent=2))
     for name, gate in gates:
-        status, detail = gate()
+        try:
+            status, detail = gate()
+        except (OSError, subprocess.SubprocessError, ImportError) as exc:
+            status, detail = "failed", f"{type(exc).__name__}: {exc}"
         report["gates"].append({"gate": name, "status": status, "detail": detail})
         print(f"\n[{status.upper():7}] {name}\n{detail}")
     failed = [g["gate"] for g in report["gates"] if g["status"] == "failed"]
-    print("\n" + (f"NOT READY: {', '.join(failed)} failed." if failed else "All gates that ran passed.") + (" Browser suites were left out (--quick)." if args.quick else ""))
+    incomplete = [g["gate"] for g in report["gates"] if g["status"] not in {"passed", "failed"}]
+    report["ready"] = not failed and not incomplete
+    reasons = ([f"{', '.join(failed)} failed"] if failed else []) + ([f"{', '.join(incomplete)} incomplete"] if incomplete else [])
+    print("\n" + ("RELEASE GATES PASSED on this environment." if report["ready"] else "NOT READY: " + "; ".join(reasons) + "."))
     if args.json:
         Path(args.json).write_text(json.dumps(report, indent=2), encoding="utf-8")
-    return 1 if failed else 0
+    return 0 if report["ready"] else 1
 
 
 if __name__ == "__main__":

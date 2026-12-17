@@ -531,3 +531,30 @@ dialog.morph-editor {width:min(69rem,95vw);max-width:95vw;max-height:92vh;paddin
 .sorter-open[aria-current="true"] { border-color: var(--accent); background: var(--accent-soft); }
 .sorter-card .row { flex-wrap: wrap; }
 .sorter-card button:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
+
+/* Native section manager: bounded membership list and visible keyboard controls. */
+.section-tools { display:grid; gap:.55rem; min-width:0; }
+.section-tools > input { width:100%; box-sizing:border-box; }
+.section-assign, .section-actions { flex-wrap:wrap; }
+.section-records { display:grid; gap:.35rem; max-height:28vh; overflow:auto; padding:3px; }
+.section-records details { border:1px solid var(--e-line); border-radius:6px; padding:.45rem; }
+.section-records summary { cursor:pointer; font-weight:600; overflow-wrap:anywhere; }
+.section-actions { margin-top:.4rem; }
+.section-members { display:grid; gap:.2rem; max-height:28vh; overflow:auto; padding:3px; }
+.section-member { display:flex; align-items:center; gap:.55rem; padding:.3rem; min-height:32px; overflow-wrap:anywhere; }
+.section-member input { flex:none; }
+.section-tools :focus-visible { outline:2px solid currentColor; outline-offset:2px; }
+
+.format-actions { flex-wrap:wrap; margin:.4rem .3rem; }
+.format-choice { display:flex; align-items:center; gap:.55rem; min-height:32px; }
+.format-choice input { flex:none; }
+
+/* Shared side panels retain their existing rail/full lifecycle; only width and local preferences are added. */
+.workspace-grip { position:absolute; top:0; bottom:0; width:12px; min-width:12px; border:0; padding:0; background:transparent; cursor:col-resize; touch-action:none; z-index:5; }
+.eside.left .workspace-grip { right:0; }
+.eside.right .workspace-grip { left:0; }
+.workspace-grip:hover,.workspace-grip:focus-visible { background:var(--accent); opacity:.65; }
+.workspace-grip:focus-visible { outline:2px solid currentColor; outline-offset:-2px; }
+.workspace-resizing { transition:none !important; }
+#inspectorSearch { margin:.25rem .25rem .5rem; min-width:0; }
+.inspector-filtered { display:none !important; }

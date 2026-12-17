@@ -7,7 +7,7 @@ import type { Editor, SlideRef } from "./types.js";
 
 const MIME = "application/x-spt-slide";
 
-export function slideList(editor: Editor, list: HTMLElement, copies: Clipboard) {
+export function slideList(editor: Editor, list: HTMLElement, copies: Clipboard, manageSections: () => void) {
   const previews = new Map<string, Scene>();
   let previewRevision = "";
   let observer: IntersectionObserver | undefined;
@@ -263,18 +263,25 @@ export function slideList(editor: Editor, list: HTMLElement, copies: Clipboard) 
     const search = h("input", { type: "search", placeholder: "Find a slide title", attrs: { "aria-label": "Find a slide title" } });
     const visibility = h("select", { attrs: { "aria-label": "Slide visibility" } },
       new Option("All slides", "all"), new Option("Visible slides", "visible"), new Option("Hidden slides", "hidden"));
+    const section = h("select", { attrs: { "aria-label": "Filter by section" }, hidden: !Array.isArray(editor.model.sections) },
+      new Option("All sections", ""), new Option("Unassigned", "@none"),
+      ...(editor.model.sections ?? []).map(s => new Option(s.name, s.id)));
     const status = h("p", { class: "muted", attrs: { role: "status" } });
     const grid = h("div", { class: "slide-sorter-grid", attrs: { role: "group", "aria-label": "Slide thumbnails" } });
     const previous = h("button", { class: "btn", type: "button", text: "Previous page" });
     const next = h("button", { class: "btn", type: "button", text: "Next page" });
     const handle = openDialog({ title: "Slide sorter", size: "wide", cancelLabel: "Close", focus: () => search,
-      body: h("div", { class: "slide-sorter" }, h("div", { class: "row" }, search, visibility),
+      body: h("div", { class: "slide-sorter" }, h("div", { class: "row" }, search, visibility, section,
+        h("button", { class: "btn small", type: "button", text: "Manage sections", disabled: !Array.isArray(editor.model.sections), on: { click: () => { handle.close(); manageSections(); } } })),
         h("p", { class: "muted", text: "Open a slide or move it within the full deck order. Each move can be undone." }),
         status, grid, h("div", { class: "row" }, previous, next)) });
     const active = () => handle.el.isConnected && editor.model.generation === generation;
-    const filtered = () => editor.model.slides.filter(slide =>
-      slide.title.toLowerCase().includes(search.value.trim().toLowerCase()) &&
-      (visibility.value === "all" || slide.hidden === (visibility.value === "hidden")));
+    const filtered = () => editor.model.slides.filter(slide => {
+      const member = (editor.model.sections ?? []).find(s => s.slide_ids.includes(slide.id));
+      return (slide.title + " " + (member?.name ?? "")).toLowerCase().includes(search.value.trim().toLowerCase()) &&
+        (visibility.value === "all" || slide.hidden === (visibility.value === "hidden")) &&
+        (!section.value || (section.value === "@none" ? !member : member?.id === section.value));
+    });
     async function reorder(id: string, delta: number): Promise<void> {
       if (!active() || busy) return;
       busy = true;
@@ -282,7 +289,7 @@ export function slideList(editor: Editor, list: HTMLElement, copies: Clipboard) 
       try { await shift(id, delta); }
       finally {
         busy = false;
-        search.disabled = visibility.disabled = false;
+        search.disabled = visibility.disabled = section.disabled = false;
         if (active()) {
           const index = filtered().findIndex(s => s.id === id);
           if (index >= 0) page = Math.floor(index / pageSize);
@@ -318,7 +325,7 @@ export function slideList(editor: Editor, list: HTMLElement, copies: Clipboard) 
       }));
       for (const {node, id} of thumbs) preview(node, id);
     }
-    search.oninput = visibility.onchange = () => { page = 0; paint(); };
+    search.oninput = visibility.onchange = section.onchange = () => { page = 0; paint(); };
     previous.onclick = () => { page--; paint(); };
     next.onclick = () => { page++; paint(); };
     paint();

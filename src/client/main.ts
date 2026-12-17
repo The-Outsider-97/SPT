@@ -5,7 +5,7 @@ import { recovery, type SaveState } from "./recovery.js";
 import { draftLog } from "./draftlog.js";
 import { richText } from "./richtext.js";
 import { findReplace } from "./findreplace.js";
-import { stylePanel } from "./styling.js";
+import { formatTools, stylePanel } from "./styling.js";
 import { layersPanel } from "./layers.js";
 import { shapeTool } from "./shapes.js";
 import { dataTool } from "./data.js";
@@ -30,6 +30,8 @@ import { display, notesOf, textOf, styleText } from "./scene.js";
 import { sharing, type ShareFormat } from "./share.js";
 import { ribbon } from "./ribbon.js";
 import { commandRegistry, type CommandInfo } from "./commands.js";
+import { sectionTools } from "./sections.js";
+import { workspaceTools } from "./workspace.js";
 import { slideList } from "./slidelist.js";
 import { templates } from "./templates.js";
 import { snapping } from "./snap.js";
@@ -123,6 +125,8 @@ function render(next: State): void {
   select("slidePick").value = slide.id;
   button("moveMenu").disabled = model.slides.length < 2;
   button("removeSlide").disabled = model.slides.length <= 1;
+  button("manageSections").disabled = !Array.isArray(model.sections) || model.read_only === true;
+  button("manageSections").title = Array.isArray(model.sections) ? "Manage native sections" : "Requires a paired SLAI version with native section editing";
   button("undo").disabled = !model.history.undo;
   button("redo").disabled = !model.history.redo;
   field("slideTitle", slide.title);
@@ -164,10 +168,9 @@ function paintSelection(): void {
   const o = objects.length === 1 ? objects[0]! : null;
   $("count").textContent = selection.size ? `${selection.size} selected` : String(model.slide.elements.length);
   $("objectForm").hidden = !o;
-  for (const id of ["arrange", "arrangeMenu"]) button(id).disabled = !selection.size || objects.some(i => i.locked);
-  button("deleteObject").disabled = !selection.size || objects.some((i) => i.locked);
+  for (const id of ["arrange", "arrangeMenu", "deleteObject"]) button(id).disabled = !editableSelection();
   button("copyObjects").disabled = !selection.size;
-  button("groupMenu").disabled = !canGroup(objects) && !canUngroup(objects);
+  button("groupMenu").disabled = !editableSelection() || (!canGroup(objects) && !canUngroup(objects));
   effects.offer();
   keys.changed();
   button("cropImage").disabled = !crop.target();
@@ -176,6 +179,8 @@ function paintSelection(): void {
   button("modelOptions").hidden = !o || o.kind !== "sgeo" || !o.payload.view?.dynamic3d;
   button("modelOptions").disabled = !o || o.locked;
   button("interactionEdit").disabled = !o || o.locked || o.kind === "group" || Boolean(o.placeholder);
+  styleTool.panel();
+  formatButtons();
   if (!o) { void dataTools.panel(); return; }
   $("cropRow").hidden = o.kind !== "image";
   field("objectName", o.name);
@@ -190,7 +195,6 @@ function paintSelection(): void {
   field("objectText", o.payload.paragraphs ? textOf(o.payload) : "");
   void shapesTool.panel();
   void dataTools.panel();
-  styleTool.panel();
   const style = (model.scene.commands.find((c) => c.id === o.id)?.style || o.style) as any;
   field("color", hex(o.kind === "text" ? style.color : style.fill, o.kind === "text" ? "#172c25" : "#427865"));
   field("fontSize", style.font_size || 24);
@@ -360,15 +364,15 @@ async function addObject(kind: "text" | "shape"): Promise<void> {
     name: (isText ? "Text " : "Shape ") + (model.slide.elements.length + 1), text: isText ? "Your text" : "", style: isText ? {} : { fill: "@accent2" },
   }], {}, [id]);
 }
-const editableSelection = () => selection.size > 0 && !chosen().some(o => o.locked);
+const editableSelection = () => selection.size > 0 && chosen().length === selection.size && !model.read_only && !chosen().some(o => o.locked || o.edit_hidden || o.visible === false);
 const arrange = (attrs: Op) => editableSelection() ? edit([{ op: "arrange_elements", slide_id: model.slide.id, element_ids: [...selection], ...attrs }]) : undefined;
 const removeObjects = () => editableSelection() ? edit(chosen().map((o) => ({ op: "remove_element", element_id: o.id })), {}, []) : undefined;
 function history(action: "undo" | "redo"): Promise<void> {
   void edit();
   return edit([], { action });
 }
-const group = () => (canGroup(chosen()) ? edit([{ op: "group_elements", slide_id: model.slide.id, element_ids: [...selection], group_id: crypto.randomUUID() }]) : undefined);
-const ungroup = () => (canUngroup(chosen()) ? edit([{ op: "ungroup_elements", slide_id: model.slide.id, element_ids: [...selection] }]) : undefined);
+const group = () => (editableSelection() && canGroup(chosen()) ? edit([{ op: "group_elements", slide_id: model.slide.id, element_ids: [...selection], group_id: crypto.randomUUID() }]) : undefined);
+const ungroup = () => (editableSelection() && canUngroup(chosen()) ? edit([{ op: "ungroup_elements", slide_id: model.slide.id, element_ids: [...selection] }]) : undefined);
 
 /* ------------------------------------------------------------------ files and the show */
 function downloadCopy(): Promise<void> {
@@ -467,10 +471,10 @@ function settings(): void {
 }
 function shortcuts(): void {
   const rows = [["Ctrl+K / Cmd+K", "Search commands, slide titles and current-slide objects"], ["F5 / Shift+F5", "Present from the start / this slide"], ["Ctrl+S", "Save .spt"], ["Ctrl+Z / Ctrl+Y", "Undo / redo"],
-    ["Ctrl+C / X / V", "Copy, cut and paste objects or slides"], ["Ctrl+D", "Duplicate"], ["Ctrl+A", "Select everything on the slide"],
+    ["Ctrl+C / X / V", "Copy, cut and paste objects or slides"], ["Ctrl+D", "Duplicate"], ["Ctrl+A", "Select visible objects on the slide"],
     ["Arrows", "Move the selection 1 pt (Shift: 10 pt), with the slide focused"], ["Delete", "Delete the selection, or the focused thumbnail"],
     ["Shift+click", "Select several objects"], ["Drag on empty slide", "Select everything inside the box"], ["Ctrl+G / Ctrl+Shift+G", "Group / ungroup"],
-    ["F2", "Edit selected text or shape"], ["Double-click in a group", "Select one object of the group"], ["Alt while dragging", "Ignore the grid and snap lines"],
+    ["F2", "Edit selected text or shape"], ["F6 (while editing text)", "Move focus between text and its formatting toolbar"], ["Ctrl+Enter (while editing text)", "Commit text editing"], ["Double-click in a group", "Select one object of the group"], ["Alt while dragging", "Ignore the grid and snap lines"],
     ["Drag a handle", "Resize (Shift keeps or frees the proportions, Alt ignores the grid and lines)"],
     ["Alt+Up / Down", "Move the focused slide"], ["Right-click", "Slide and object menus"]];
   openDialog<true>({
@@ -525,9 +529,18 @@ const finder = findReplace(editor);
 const shapesTool = shapeTool(editor, coord);
 const dataTools = dataTool(editor, coord);
 const styleTool = stylePanel(editor, $("styleTools"));
+const formats = formatTools(editor, () => keys.recording() ? "Turn off keyframe recording before copying or applying formatting." :
+  inline ? "Finish the current text edit before changing formatting." : undefined, formatButtons);
+function formatButtons(): void {
+  for (const [id, reason] of [["copyFormat", formats.copyReason()], ["applyFormat", formats.applyReason()], ["resetFormat", formats.resetReason()]] as const) {
+    button(id).disabled = !!reason;
+    button(id).title = reason ?? (id === "copyFormat" ? "Copy formatting from one object" : id === "applyFormat" ? "Apply selected formatting categories" : "Reset selected style overrides to inherited values");
+  }
+}
 const layers = layersPanel(editor, $("layers"), { search: input("layerSearch"), isolate: button("layerIsolate"), note: $("layerNote") }, setSelection);
 const copies = clipboard(editor);
-const slides = slideList(editor, $("slideList"), copies);
+const sections = sectionTools(editor, () => keys.recording() ? "Turn off keyframe recording before editing sections." : undefined);
+const slides = slideList(editor, $("slideList"), copies, sections.show);
 const audio = sounds(editor);
 const shares = sharing(editor, () => agents.beforeSharing());
 const effects = motion(editor, { soundFor: audio.forEffect, editPath: (id) => { resetSelection([id]); paintSelection(); void editPath(); } });
@@ -540,6 +553,7 @@ const paths = motionPath(editor, {
   showPanel: (open) => {
     $("pathSection").hidden = !open;
     if (!open) return;
+    workspace.clearFilter();
     right.setOpen(true);
     $<HTMLDetailsElement>("pathSection").open = true;
     $("pathSection").scrollIntoView({ block: "start" });
@@ -557,7 +571,7 @@ async function editPath(): Promise<void> {
   await paths.open();
 }
 const canvas = stage(editor, {
-  copies,
+  commands: { execute: id => commands.execute(id), reason: id => commands.reason(id) },
   settle: () => effects.stop(),
   editText,
   addEffectTo: () => reveal("animations", "effect"),
@@ -567,7 +581,6 @@ const canvas = stage(editor, {
   editPath: () => void editPath(),
   addGuide: guides.add,
   grabLine: (e) => guides.grab(e),
-  grouping: { can: () => canGroup(chosen()), canUndo: () => canUngroup(chosen()), group: () => void group(), ungroup: () => void ungroup() },
 });
 const agentPanels=new Map<string,{output:HTMLElement;agent:ReturnType<typeof assistant>;language:string;scope:string}>();
 let agents:ReturnType<typeof assistant>;
@@ -585,7 +598,7 @@ function mount(next:State,view:View){
   if(!panel){
     const output=h("div",{class:"rbody",id:"assistantOutput",attrs:{"aria-live":"polite"}});
     const agent=assistant(editor,{output,language:select("proofLanguage"),scope:select("reviewScope"),finishTools,
-      show:()=>{if(model?.generation!==id)return;right.setOpen(true);$<HTMLDetailsElement>("assistantSection").open=true;
+      show:()=>{if(model?.generation!==id)return;workspace.clearFilter();right.setOpen(true);$<HTMLDetailsElement>("assistantSection").open=true;
         $("assistantSection").scrollIntoView({block:"start"});}});
     panel={output,agent,language:"en",scope:"deck"};
     agentPanels.set(id,panel);
@@ -629,6 +642,7 @@ $("deckTabs").addEventListener("click", () => homePage.hide(), true);   // choos
 $("fileOpen").addEventListener("change", () => homePage.hide());
 /** Open the format panel at a section and put the cursor in one of its fields. */
 function reveal(section: string, id: string): void {
+  workspace.clearFilter();
   right.setOpen(true);
   $<HTMLDetailsElement>(section).open = true;
   $(id).focus();
@@ -638,6 +652,7 @@ function reveal(section: string, id: string): void {
 /* ------------------------------------------------------------------ wiring */
 const commandInfo: Record<string, CommandInfo> = {
   slideSorter: { label: "Slide sorter", category: "View", aliases: "overview thumbnails navigation" },
+  manageSections: { label: "Manage sections", category: "Slides", aliases: "group chapters organize presentation" },
   addSlide: { label: "Add slide", category: "Slides", aliases: "new page" },
   duplicateSlide: { label: "Duplicate slide", category: "Slides" },
   removeSlide: { label: "Delete slide", category: "Slides", description: "Confirm deletion and possible link removal" },
@@ -655,6 +670,9 @@ const commandInfo: Record<string, CommandInfo> = {
   privacyCheck: { label: "Review privacy", category: "Review" },
   findText: { label: "Find and replace text", category: "Editing", shortcut: "Ctrl+H" },
   copyObjects: { label: "Copy objects", category: "Editing", shortcut: "Ctrl+C" },
+  copyFormat: { label: "Copy formatting", category: "Editing", aliases: "format painter attributes style" },
+  applyFormat: { label: "Apply formatting", category: "Editing", aliases: "format painter paste attributes style" },
+  resetFormat: { label: "Reset formatting to inherited", category: "Editing", aliases: "clear overrides style theme" },
   paste: { label: "Paste", category: "Editing", shortcut: "Ctrl+V" },
   deleteObject: { label: "Delete selected objects", category: "Editing", shortcut: "Delete" },
   undo: { label: "Undo", category: "Editing", shortcut: "Ctrl+Z" },
@@ -667,12 +685,18 @@ const commandInfo: Record<string, CommandInfo> = {
   zoomFit: { label: "Fit slide to window", category: "View", aliases: "zoom reset" },
 };
 const commands = commandRegistry(() => !model ? "No presentation is open." : undefined, message);
-const on = (id: string, run: () => unknown) => commands.register(id, run, button(id), commandInfo[id]);
+const mutating = new Set(["addSlide","duplicateSlide","removeSlide","manageSections","insertText","insertShape","insertImage","insertModel","insertChart","insertTable","insertDiagram","editChart","editTable","editDiagram","paste","deleteObject","groupMenu","arrange","arrangeMenu","undo","redo","applyFormat","resetFormat","cropImage","motionPath","modelOptions","interactionEdit"]);
+const on = (id: string, run: () => unknown, unavailable?: () => string | undefined) =>
+  commands.register(id, run, button(id), commandInfo[id], () => model.read_only && mutating.has(id) ? "This presentation is read-only." : unavailable?.());
 function commandSearch(): void {
   if (!model || homePage.visible()) { message("Open a presentation in the editor to search its commands and content."); return; }
-  if (pending) { message("Finish the pending edit before opening command search."); return; }
-  const generation = model.generation, slide = model.slide.id;
-  const current = () => model.generation === generation && model.slide.id === slide && !homePage.visible() && pending === 0;
+  if (pending) {
+    const origin = model.generation;
+    void chain.then(() => { if (model.generation === origin && !homePage.visible() && !document.querySelector("dialog[open]")) commandSearch(); });
+    return;
+  }
+  const generation = model.generation, slide = model.slide.id, revision = model.revision;
+  const current = () => model.generation === generation && model.slide.id === slide && model.revision === revision && !homePage.visible() && pending === 0;
   commands.palette([
     ...model.slides.map((s, i) => ({
       label: slideLabel(s, i), category: "Slide titles", description: "Jump to slide",
@@ -691,11 +715,21 @@ function commandSearch(): void {
 }
 commands.register("findOnly", () => finder.show(false), undefined, { label: "Find text", category: "Editing", shortcut: "Ctrl+F" });
 commands.register("saveAs", () => tabs.save(true), undefined, { label: "Save as", category: "File", shortcut: "Ctrl+Shift+S" });
-commands.register("groupObjects", group, undefined, { label: "Group objects", category: "Editing", shortcut: "Ctrl+G" }, () => canGroup(chosen()) ? undefined : "Select compatible, unlocked objects.");
-commands.register("ungroupObjects", ungroup, undefined, { label: "Ungroup objects", category: "Editing", shortcut: "Ctrl+Shift+G" }, () => canUngroup(chosen()) ? undefined : "Select an unlocked group.");
+commands.register("resetWorkspace", () => { workspace.reset(); message("Workspace defaults restored."); }, undefined, { label: "Reset workspace layout", category: "View", aliases: "restore panels resize inspector" });
+commands.register("groupObjects", group, undefined, { label: "Group objects", category: "Editing", shortcut: "Ctrl+G" }, () => editableSelection() && canGroup(chosen()) ? undefined : "Select compatible, unlocked objects.");
+commands.register("ungroupObjects", ungroup, undefined, { label: "Ungroup objects", category: "Editing", shortcut: "Ctrl+Shift+G" }, () => editableSelection() && canUngroup(chosen()) ? undefined : "Select an unlocked group.");
 commands.register("cutObjects", () => copies.copyObjects(true), undefined, { label: "Cut selected objects", category: "Editing", shortcut: "Ctrl+X" }, () => editableSelection() ? undefined : "Select unlocked objects.");
-commands.register("duplicateObjects", () => copies.duplicateObjects(), undefined, { label: "Duplicate selected objects", category: "Editing", shortcut: "Ctrl+D" }, () => selection.size ? undefined : "Select objects first.");
+commands.register("duplicateObjects", () => copies.duplicateObjects(), undefined, { label: "Duplicate selected objects", category: "Editing", shortcut: "Ctrl+D" }, () => model.read_only ? "This presentation is read-only." : selection.size ? undefined : "Select objects first.");
 commands.register("selectAll", () => setSelection(model.slide.elements.filter(o => !o.edit_hidden && o.visible !== false).map(o => o.id)), undefined, { label: "Select all visible objects", category: "Editing", shortcut: "Ctrl+A" });
+commands.register("bringFront", () => arrange({ mode: "front" }), undefined, { label: "Bring to front", category: "Editing" }, () => editableSelection() ? undefined : "Select unlocked visible objects.");
+commands.register("sendBack", () => arrange({ mode: "back" }), undefined, { label: "Send to back", category: "Editing" }, () => editableSelection() ? undefined : "Select unlocked visible objects.");
+commands.register("editSelectedText", editText, undefined, { label: "Edit selected text", category: "Editing", shortcut: "F2" }, () =>
+  editableSelection() && selection.size === 1 && ["text","shape"].includes(chosen()[0]?.kind ?? "") ? undefined : "Select one editable text box or shape.");
+commands.register("reviewSelection", () => {
+  select("reviewScope").value = "selection";
+  document.querySelector<HTMLButtonElement>('[aria-controls="tabAssistant"]')?.click();
+  return agents.slides();
+}, undefined, { label: "Check selected objects", category: "Review", aliases: "validate selected objects accessibility" }, () => selection.size ? undefined : "Select objects to review.");
 on("commandSearch", commandSearch);
 on("fromDocument", () => agents.fromDocument());
 const smartTools = smart(editor, () => select("reviewScope"));
@@ -710,6 +744,7 @@ on("proofread", () => agents.proofread());
 on("privacyCheck", () => agents.privacy());
 on("agentChanges", () => agents.history());
 on("slideSorter", slides.sorter);
+on("manageSections", sections.show, sections.available);
 on("addSlide", () => addSlide(false));
 on("duplicateSlide", () => addSlide(true));
 on("removeSlide", () => slides.remove(model.slide));
@@ -721,6 +756,9 @@ on("moveMenu", () => {
   ], { label: "Move slide" });
 });
 on("copyObjects", () => copies.copyObjects());
+on("copyFormat", formats.copy, formats.copyReason);
+on("applyFormat", formats.apply, formats.applyReason);
+on("resetFormat", formats.reset, formats.resetReason);
 on("paste", () => copies.paste());
 on("insertText", () => addObject("text"));
 on("findText", () => finder.show(true));
@@ -736,8 +774,8 @@ on("insertModel", insertModel);
 on("modelOptions", modelOptions);
 on("arrange", () => arrange({ axis: select("axis").value, mode: select("alignment").value }));
 on("arrangeMenu", () => openMenu($("arrangeMenu"), [
-  { label: "Bring to front", icon: "chevron-up", run: () => void arrange({ mode: "front" }) },
-  { label: "Send to back", icon: "chevron-down", run: () => void arrange({ mode: "back" }) },
+  { label: "Bring to front", icon: "chevron-up", run: () => void commands.execute("bringFront") },
+  { label: "Send to back", icon: "chevron-down", run: () => void commands.execute("sendBack") },
 ], { label: "Order" }));
 on("deleteObject", removeObjects);
 on("groupMenu", () => openMenu($("groupMenu"), [
@@ -772,6 +810,7 @@ on("menu", () => openMenu($("menu"), [
   { label: "Present from the start", icon: "play", run: () => void present(false) },
   "separator",
   { label: "Settings", icon: "settings", run: settings },
+  { label: "Reset workspace layout", icon: "layout", run: () => commands.execute("resetWorkspace") },
   { label: "Command palette", icon: "search", run: commandSearch },
   { label: "Keyboard shortcuts", icon: "info", run: shortcuts },
 ], { label: "Main menu" }));
@@ -830,8 +869,8 @@ window.addEventListener("keydown", (e) => {
   if (mod && key === "g") { e.preventDefault(); commands.execute(e.shiftKey ? "ungroupObjects" : "groupObjects"); return; }
   if (mod && (key === "z" || key === "y")) { e.preventDefault(); commands.execute(key === "y" || e.shiftKey ? "redo" : "undo"); return; }
   const onSlide = target === (surface as Element) || target === document.body;
-  if (onSlide && e.key==="F2") { e.preventDefault(); editText(); return; }
-  if (onSlide && e.key==="Enter" && !mod && selection.size===1 && ["text","shape"].includes(chosen()[0]?.kind ?? "")) { e.preventDefault(); editText(); return; }
+  if (onSlide && e.key==="F2") { e.preventDefault(); commands.execute("editSelectedText"); return; }
+  if (onSlide && e.key==="Enter" && !mod && selection.size===1 && ["text","shape"].includes(chosen()[0]?.kind ?? "")) { e.preventDefault(); commands.execute("editSelectedText"); return; }
   if (mod && onSlide) {
     const id = ({ c: "copyObjects", x: "cutObjects", v: "paste", d: "duplicateObjects", a: "selectAll" } as Record<string, string>)[key];
     if (id) { e.preventDefault(); commands.execute(id); }
@@ -849,10 +888,8 @@ window.addEventListener("keydown", (e) => {
 
 /* ------------------------------------------------------------------ start */
 const left = sidePanel($("slidesPanel")), right = sidePanel($("formatPanel"));
-const narrow = matchMedia("(max-width: 850px)");
-const fitPanels = () => { left.setOpen(!narrow.matches); right.setOpen(!narrow.matches); };
-narrow.addEventListener("change", fitPanels);
-if (narrow.matches) fitPanels();
+const workspace = workspaceTools({ left: { element: $("slidesPanel"), setOpen: left.setOpen },
+  right: { element: $("formatPanel"), setOpen: right.setOpen } }, input("inspectorSearch"));
 ribbonTabs(document.querySelector<HTMLElement>(".ribbon-tabs")!);
 $("themeSlot").replaceWith(theme.el);
 

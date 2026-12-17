@@ -992,3 +992,32 @@ python -m pytest -q tests/presentation_formats applications/spt/tests applicatio
 ```
 
 Status at implementation: repository files were inspected and edited via GitHub. Direct clone failed due to DNS in the execution environment; the full paired source tree, static build, real browser, screen reader and native tests were not available. The added test is not a recorded pass. No usability measurements, screenshots, release qualification or WCAG conformance are claimed. Rebuild the static client before launching; the tracked bundle is not regenerated in this change.
+
+## SPT 04 — professional authoring follow-up, 17 December 2026
+
+Baselines: SPT main after #17 merged: `8b7e72a0de81ec46a45b7455928a83cf870132873703dde764ff26f7fc1564ec`; paired SLAI `SLAI-v.2.5` `be2835419429c0411d8c54110efe02b148f84826`. Companion [SLAI #136](https://github.com/The-Outsider-97/SLAI/pull/136), head `3d4f301716ba5492d6490e64b27f8a462a08f910`, exposes the existing section format, not a second schema. No agents were changed.
+
+### Evidence actually executed
+
+- TypeScript 5.8.3, strict ES2022+DOM: **passed** for the three independently extracted production modules section-plan.ts, format-attributes.ts and workspace.ts. Their Git SHA-256 blob hashes matched the repository: `08e5d2472059b972c57abc45aaa5f4c29be96d6ec30b6ba3af5d397d2f8702e4`, `8633c2fc8db390f12e9f135dcdd6a31dc73b0ecc62ce6ccd0840edfa351050bb`, `f82acfc2cc4fa009e7b35594d60d033fcb5d6169c107c5b79d28ee490d4e30b9`.
+- Node 22.16.0, `node --test tests/authoring_plans.mjs`: **9 passed, 0 failed, 0 skipped** (isolated compiled modules; test source blob `37e12bf2fc5619adf7a600ae3e94593fcd1eebf33e98a30c68cec671c16ccbbf`). Includes exhaustive five-slide proper-subset block reorder, rejection of duplicate/foreign IDs and incompatible/locked/hidden format targets, preservation of unrelated style and preference sanitization.
+- Isolated real Chromium DOM fixture: keyboard resizing, pointer dragging, search filtering, narrow/wide state restoration, preference rehydration from fixture storage and reset all passed without page errors. The shell adapter and storage were fixture substitutes; this is **not** a full SPT browser run or a real persistence/restart result. Browser navigation to a local test server returned ERR_BLOCKED_BY_ADMINISTRATOR.
+- Command/HTML static check: 59 registered button IDs, no missing/duplicate bindings or duplicate HTML IDs. Browser CJS source parsed in V8. These checks are not TypeScript integration or native transaction proof.
+
+### Mandatory paired qualification (not executed here)
+
+```sh
+# In a compatible SLAI checkout with the companion native branch, install SPT at applications/spt.
+cd applications/spt
+npm run typecheck
+npm run build
+cd ../..
+python -m pytest -q tests/presentation_formats/test_spt_sections.py applications/spt/tests/test_release_check.py
+python -m applications.spt.release_check --json spt-release-report.json
+```
+
+The full release gate now fails closed if a required suite is skipped, xfailed, deselected, unavailable, omitted or not run. Quick mode is diagnostic only. It also checks build freshness and records both repository revisions. The Node browser harness runs the authoring planners and the professional-authoring scenario (native section creation/duplication/undo, format copying/undo, workspace resize/restore/reset). Four native section tests cover detached reads, validation, portable roundtrip, reference remapping, undo/redo and membership on slide duplication. The new native/paired tests and full build were not executed here: direct GitHub clone fails DNS and local browser navigation is restricted. No regenerated dist bundle is included; rebuild and verify it before release. Both changes remain draft for qualification.
+
+### Outstanding acceptance evidence
+
+Full app and native regression, browser widths/zoom/DPI, large-deck and large-layer performance, real screen-reader validation, end-to-end presenter/recovery/export and before/after workflow timings remain unqualified. No WCAG conformance or provider cancellation is asserted. Remaining scope includes complete contextual discovery across module-owned actions, issue-filtered navigation, run-level format painting/reusable styles and geometry opt-ins, full inspector mixed-value coverage, timeline/panel expansion beyond the existing tools, and presenter/accessibility refinements as warranted by test results. Existing home, rich text, templates and timeline already have substantial capabilities; do not rebuild them to satisfy a checklist. No human usability results were collected.

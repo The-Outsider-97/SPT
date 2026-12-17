@@ -219,9 +219,14 @@ export function layersPanel(editor: Editor, tree: HTMLElement, controls: { searc
           h("span", { class: "layer-gap" }), h("span", { class: "layer-kind", text: KIND[c.kind] ?? "·", attrs: { "aria-hidden": "true" } }), h("span", { class: "layer-name", text: c.name || c.kind }),
           h("span", { class: "layer-tag", text: "template" }))));
     }
+    const hadFocus = tree.contains(document.activeElement);
     tree.replaceChildren(...rows);
     sync();
-    if (focused) tree.querySelector<HTMLElement>(`[data-row="${CSS.escape(focused)}"]`)?.setAttribute("tabindex", "0");
+    const candidates = [...tree.querySelectorAll<HTMLElement>("[data-row]")];
+    const entry = candidates.find(r => r.dataset["row"] === focused) ?? candidates[0];
+    for (const candidate of candidates) candidate.tabIndex = candidate === entry ? 0 : -1;
+    focused = entry?.dataset["row"] ?? "";
+    if (hadFocus) (entry ?? controls.search).focus({ preventScroll: true });
   }
 
   /** The selection changed: mark the rows without rebuilding them. */
@@ -234,6 +239,7 @@ export function layersPanel(editor: Editor, tree: HTMLElement, controls: { searc
   }
 
   tree.addEventListener("keydown", (e) => {
+    if (e.isComposing || e.defaultPrevented) return;
     const target = (e.target as HTMLElement).closest<HTMLElement>("[data-row]");
     if (!target || (e.target as HTMLElement).closest("button") && e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
     const rows = rowIds(), at = rows.indexOf(target.dataset["row"]!);

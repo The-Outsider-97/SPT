@@ -160,6 +160,8 @@ class Deck:
             "revision": doc.revision,
             "title": doc.title,
             "slides": slides,
+            "sections": getattr(doc, "sections", None),
+            "read_only": doc.read_only,
             "history": doc.history_state(),
             "slide": doc.slide_details(selected),
             "scene": doc.compile_slide(selected, authored=True, prompts=True),

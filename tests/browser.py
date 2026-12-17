@@ -35,6 +35,16 @@ def review_deck():
     return doc
 
 
+def authoring_deck():
+    doc = SPTDocument.new("Authoring qualification")
+    first = doc.query_slides()[0]["id"]
+    doc.add_shape(first, dict(x=90, y=100, width=240, height=150), text="Source", style={"fill": "#126754"})
+    doc.add_shape(first, dict(x=390, y=100, width=240, height=150), text="Target", style={"fill": "#245abc"})
+    doc.add_slide("Second")
+    doc.add_slide("Third")
+    return doc
+
+
 def morph_deck():
     doc = SPTDocument.new("Morph workshop")
     first = doc.query_slides()[0]["id"]
@@ -92,6 +102,7 @@ def run(agents=False):
         (root/"roof.sdrw").write_bytes(drawing.dumps())
         Image.new("RGB",(200,100),"#009a74").save(root/"garden.png")
         app = Path(__file__).parents[1]
+        subprocess.run(["node", "--test", str(app/"tests"/"authoring_plans.mjs")], check=True, timeout=30)
         example = SPTDocument.open(app/"examples"/"authoring-motion.spt")
         html,_,_ = share.build(example,"web",options={},client_dir=app/"dist")
         (root/"courtyard.html").write_bytes(html)
@@ -143,6 +154,8 @@ def run(agents=False):
                     subprocess.run(["node",script,url,str(root),stage],check=True,timeout=100)
         with serve(root / "commands", review_deck()) as url:
             subprocess.run(["node", script, url, str(root), "commands"], check=True, timeout=100)
+        with serve(root / "professional-authoring", authoring_deck()) as url:
+            subprocess.run(["node", script, url, str(root), "professional-authoring"], check=True, timeout=100)
         for stage in ("show", "author", "restart", "web", "review"):
             deck = show if stage == "show" else review_deck() if stage == "review" else None
             with serve(root / "checks" if stage == "review" else root, deck) as url:

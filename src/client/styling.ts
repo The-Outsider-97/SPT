@@ -1,7 +1,8 @@
 /** The Style section of the inspector: gradients and patterns, stroke details, shadow, glow, reflection and blur, picture
  *  adjustments, masks and blend. Every control sends an ordinary `update_element` for the chosen objects, so each change is one
  *  undoable revision. What the keys mean, and their ranges, are defined by `spt_paint.py`; the server checks every value again. */
-import { h } from "./kit.js";
+import { h, openDialog } from "./kit.js";
+import { FORMAT_CATEGORIES, formatCategories, formatTargets, planFormat, type FormatSource } from "./format-attributes.js";
 import type { Editor, Item, Op } from "./types.js";
 
 type Paint = { type: string; angle?: number; cx?: number; cy?: number; r?: number; stops?: { id: string; offset: number; color: string; opacity?: number }[];
@@ -38,13 +39,23 @@ export function stylePanel(editor: Editor, host: HTMLElement) {
 
   /** Change the style of every chosen object that can change: `patch` sets keys; a key set to null is removed. */
   function change(patch: (style: Record<string, any>, item: Item) => void): Promise<void> {
-    const ops: Op[] = editor.chosen().filter((o) => !o.locked).map((o) => {
-      const style = own(o);
-      patch(style, o);
-      for (const k of Object.keys(style)) if (style[k] === null) delete style[k];
-      return { op: "update_element", element_id: o.id, updates: { style } };
+    const selected = editor.chosen(), generation = editor.model.generation, slide = editor.model.slide.id;
+    if (!selected.length) return Promise.resolve();
+    const reason = formatTargets(selected[0]!.kind, selected);
+    if (reason || editor.model.read_only) { editor.message(reason ?? "This presentation is read-only.", true); return Promise.resolve(); }
+    const ids = new Set(selected.map(o => o.id));
+    return editor.edit(() => {
+      if (editor.model.generation !== generation || editor.model.slide.id !== slide) throw Error("The selected slide changed.");
+      const targets = editor.model.slide.elements.filter(o => ids.has(o.id));
+      const denied = targets.length !== ids.size ? "An object no longer exists." : formatTargets(selected[0]!.kind, targets);
+      if (denied) throw Error(denied);
+      return targets.map(o => {
+        const style = own(o);
+        patch(style, o);
+        for (const k of Object.keys(style)) if (style[k] === null) delete style[k];
+        return { op: "update_element", element_id: o.id, updates: { style } };
+      });
     });
-    return ops.length ? editor.edit(ops) : Promise.resolve();
   }
   const set = (key: string, value: unknown) => change((s) => { s[key] = value; });
 
@@ -156,13 +167,42 @@ export function stylePanel(editor: Editor, host: HTMLElement) {
         (v) => void set("mask", v === "none" ? null : { shape: v }), locked));
   }
 
-  /** Rebuild from the chosen object(s). One object shows its own values; several show the first and change all. */
+  /** Multi-selection only exposes fields that can safely apply one explicit value without replacing unrelated styles. */
+  function multi(items: Item[]): HTMLElement {
+    const kind = items[0]!.kind, denied = formatTargets(kind, items);
+    if (denied || editor.model.read_only) return h("p", { class: "muted", text: denied ?? "This presentation is read-only." });
+    const styles = items.map(shown);
+    const same = (key: string, fallback: unknown) => {
+      const values = styles.map(style => style[key] ?? fallback);
+      return values.every(v => JSON.stringify(v) === JSON.stringify(values[0])) ? values[0] : undefined;
+    };
+    const numberField = (name: string, key: string, fallback: number, min: number, max: number, factor = 1) => {
+      const value = same(key, fallback);
+      const box = h("input", { type: "number", min, max, step: "any", value: typeof value === "number" ? String(value * factor) : "",
+        placeholder: value === undefined ? "Mixed" : "", attrs: { "aria-label": name + (value === undefined ? " (mixed)" : "") },
+        on: { change: () => { if (box.value !== "" && box.checkValidity()) void set(key, Number(box.value) / factor); else if (box.value !== "") { box.reportValidity(); } } } });
+      return label(name + (value === undefined ? " · Mixed" : ""), box);
+    };
+    const colourField = (name: string, key: string, fallback: string) => {
+      const value = same(key, fallback);
+      const box = h("input", { type: "color", value: hexOf(value, fallback), attrs: { "aria-label": name + (value === undefined ? " (mixed)" : "") },
+        on: { change: () => void change(style => { style[key] = box.value; if (key === "fill") delete style["fill_paint"]; }) } });
+      return label(name + (value === undefined ? " · Mixed" : ""), box);
+    };
+    const fields = [numberField("Opacity %", "opacity", 1, 0, 100, 100)];
+    if (["text", "shape"].includes(kind)) fields.push(numberField("Font size (pt)", "font_size", 24, 1, 1000), colourField("Text colour", "color", "#111827"));
+    if (kind === "shape") fields.push(colourField("Solid fill", "fill", "#427865"), colourField("Stroke colour", "stroke", "#26394a"), numberField("Stroke width (pt)", "stroke_width", 1, 0, 1000));
+    return h("div", {}, h("p", { class: "muted", text: items.length + " selected · Mixed values are marked. Changes preserve unrelated attributes." }), section("Shared formatting", ...fields));
+  }
+
+  /** Rebuild from the chosen object(s), without presenting a first object's value as a shared value. */
   function panel(): void {
     const chosen = editor.chosen();
     const o = chosen[0];
     host.hidden = !o || o.kind === "group" || o.kind === "connector";
     if (host.hidden || !o) return host.replaceChildren();
-    const locked = chosen.every((c) => c.locked), style = shown(o);
+    if (chosen.length > 1) { host.replaceChildren(multi(chosen)); return; }
+    const locked = o.locked || o.edit_hidden === true || o.visible === false || editor.model.read_only === true, style = shown(o);
     const parts: HTMLElement[] = [];
     if (o.kind === "shape") parts.push(fillControls(o, style, locked), strokeControls(style, locked));
     if (o.kind === "image") parts.push(pictureControls(style, locked));
@@ -170,4 +210,71 @@ export function stylePanel(editor: Editor, host: HTMLElement) {
     host.replaceChildren(...parts);
   }
   return { panel };
+}
+
+
+/** Session-local format source; never stores document content or invokes an agent. */
+export function formatTools(editor: Editor, blocked: () => string | undefined, refresh: () => void) {
+  let copied: { generation: string; name: string; authored: FormatSource; resolved: FormatSource } | undefined;
+  function copyReason(): string | undefined {
+    const items = editor.chosen(), item = items[0];
+    return blocked() || (items.length !== 1 || !item || !formatCategories(item.kind).length || item.edit_hidden || item.visible === false
+      ? "Select one visible object with supported formatting." : undefined);
+  }
+  function applyReason(reset = false): string | undefined {
+    const denied = blocked();
+    if (denied) return denied;
+    if (editor.model.read_only) return "This presentation is read-only.";
+    if (!reset && (!copied || copied.generation !== editor.model.generation)) return "Copy formatting from this presentation first.";
+    const targets = editor.chosen(), kind = reset ? targets[0]?.kind ?? "" : copied!.authored.kind;
+    return formatTargets(kind, targets, reset ? undefined : copied!.authored.id) ||
+      (!formatCategories(kind).length ? "No supported formatting categories." : undefined);
+  }
+  function copy(): void {
+    const reason = copyReason();
+    if (reason) { editor.message(reason, true); return; }
+    const item = editor.chosen()[0]!;
+    const record = (style: Record<string, unknown>): FormatSource => ({ id: item.id, kind: item.kind, style: structuredClone(style) });
+    const resolved = editor.model.scene.commands.find(c => c.id === item.id)?.style ?? item.style;
+    copied = { generation: editor.model.generation, name: item.name, authored: record(item.style), resolved: record(resolved) };
+    editor.message("Copied formatting from " + item.name + ". Select compatible targets, then Apply formatting.");
+    refresh();
+  }
+  function show(reset = false): void {
+    const reason = applyReason(reset);
+    if (reason) { editor.message(reason, true); return; }
+    const generation = editor.model.generation, revision = editor.model.revision, slide = editor.model.slide.id;
+    const source = copied, targets = editor.chosen(), ids = new Set(targets.map(o => o.id));
+    const categories = formatCategories(targets[0]!.kind);
+    const fields = categories.map(key => ({ key, box: h("input", { type: "checkbox", checked: true }) }));
+    const keep = h("input", { type: "checkbox", checked: true });
+    const detail = h("p", { class: "muted", attrs: { role: "status" } });
+    openDialog({ title: reset ? "Reset formatting to inherited values" : "Apply copied formatting", size: "normal",
+      body: [h("p", { text: (reset ? "Reset overrides on " : "Copy from “" + source!.name + "” to ") + targets.length + " selected object(s)." }),
+        h("p", { class: "muted", text: "Text runs, content, geometry, identity, data sources, links and animation tracks are unchanged. Object text defaults may be overridden by existing rich-text runs." }),
+        ...fields.map(({key, box}) => h("label", { class: "format-choice" }, box, FORMAT_CATEGORIES[key].label)),
+        reset ? null : h("label", { class: "format-choice" }, keep, "Keep authored overrides and theme tokens (unchecked: copy resolved appearance)"),
+        detail],
+      actions: [{ label: reset ? "Reset" : "Apply", kind: "primary", run: async () => {
+        if (editor.model.generation !== generation || editor.model.slide.id !== slide || editor.model.revision !== revision) {
+          detail.textContent = "The presentation changed. Reopen this dialog."; return undefined;
+        }
+        const allowed = applyReason(reset);
+        if (allowed || editor.chosen().length !== ids.size || editor.chosen().some(o => !ids.has(o.id))) {
+          detail.textContent = allowed ?? "The selection changed. Reopen this dialog."; return undefined;
+        }
+        const chosen = fields.filter(f => f.box.checked).map(f => f.key);
+        if (!chosen.length) { detail.textContent = "Select at least one formatting category."; return undefined; }
+        const plan = () => planFormat(reset ? null : keep.checked ? source!.authored : source!.resolved, editor.model.slide.elements.filter(o => ids.has(o.id)), chosen);
+        const operations = plan();
+        if (!operations.length) { detail.textContent = "The selected formatting already matches."; return undefined; }
+        await editor.edit(() => {
+          if (editor.model.generation !== generation || editor.model.slide.id !== slide || editor.model.revision !== revision) throw Error("The presentation changed.");
+          return plan();
+        });
+        if (editor.model.generation !== generation || editor.model.revision === revision) { detail.textContent = "Formatting was not applied. See the editor status for details."; return undefined; }
+        return true;
+      } }] });
+  }
+  return { copy, apply: () => show(false), reset: () => show(true), copyReason, applyReason: () => applyReason(false), resetReason: () => applyReason(true) };
 }

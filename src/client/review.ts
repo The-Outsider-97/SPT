@@ -203,7 +203,12 @@ export function reviews(editor: Editor, panel: Panel) {
       ? "Slide " + slide + " · " + target.element_ids.length + " selected" : "Slide " + slide;
     const again = action("Check again", () => scope.value === target.scope ? rerun() : run(mode));
     const header = h("p", { class: "assist-head", text: title + " · checking…" });
-    replace(output, header);
+    const stop = action("Cancel review", () => {
+      if (mine !== turn || applying) return;
+      cancel();
+      replace(output, note("Review canceled. Results will be discarded; requests already running may still finish."), again);
+    });
+    replace(output, header, stop);
     let failures = 0;
     await Promise.all(checks.map(async key => {
       const summary = h("summary", { text: names[key] + " · working…" });
@@ -222,6 +227,7 @@ export function reviews(editor: Editor, panel: Panel) {
             applying = true;
             section.inert = true;
             again.hidden = true;
+            stop.hidden = true;
             header.textContent = "Applying selected corrections…";
             let ok: boolean;
             try {
@@ -230,6 +236,7 @@ export function reviews(editor: Editor, panel: Panel) {
             if (mine !== turn) return;
             if (ok) { rerun(); return; }
             again.hidden = false;
+            stop.hidden = false;
             header.textContent = title;
             result.prepend(note("The changes could not be applied. Check the status bar and review the selection.", true));
             changed();
@@ -251,6 +258,7 @@ export function reviews(editor: Editor, panel: Panel) {
     }));
     if (mine !== turn) return;
     header.textContent = title + " · revision " + version.revision + (failures ? " · incomplete" : "");
+    stop.remove();
     output.append(again);
   }
 

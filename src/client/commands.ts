@@ -93,5 +93,6 @@ export function commandRegistry(contextReason: () => string | undefined, report:
     });
     render();
   }
-  return { register, execute, palette };
+  function reason(id: string): string | undefined { return commands.get(id)?.reason() ?? (commands.has(id) ? undefined : "Unknown command."); }
+  return { register, execute, palette, reason };
 }
