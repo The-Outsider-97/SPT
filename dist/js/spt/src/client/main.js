@@ -494,7 +494,11 @@ const editor = {
     templatesChanged: () => tpl.picked(),
     get draft() { return log; },
 };
-const interactions = interactionTools(editor);
+const interactions = interactionTools(editor, (node, id) => slides.preview(node, id), () => {
+  select("reviewScope").value = "deck";
+  document.querySelector('[aria-controls="tabAssistant"]')?.click();
+  void agents.slides();
+});
 for (const [id, open] of [["interactionVariables",interactions.variables],["interactionEdit",interactions.action],["interactionGraph",interactions.graph],["interactionRehearse",interactions.rehearse]]) button(id).onclick = () => void open().catch(e=>message(friendly(e),true));
 const journal = recovery(editor, (state, note) => tabs.adopt(state, note), () => drafts.size > 0 || Boolean(inline) || log.count() > 0, state => tabs.update(state), () => pending + log.count());
 const log = draftLog(editor, { recovered: (note) => { journal.note("Draft recovered"); message(note); }, changed: markDirty, homeOpen: () => homePage.visible() });
