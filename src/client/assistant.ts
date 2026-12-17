@@ -39,7 +39,11 @@ export function assistant(editor: Editor, parts: Parts) {
     const mine = ++turn, origin=editor.model.generation;
     review.cancel();
     parts.show();
-    show(note(`${working} The first use of an agent can take a minute.`));
+    show(note(`${working} The first use of an agent can take a minute.`), action("Cancel", () => {
+      if (mine !== turn) return;
+      turn++;
+      show(note("Canceled. The result will be discarded; an already-running request may still finish."));
+    }));
     try {
       await editor.edit();
       if (mine !== turn || origin!==editor.model.generation) return;
