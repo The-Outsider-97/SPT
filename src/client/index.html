@@ -546,7 +546,6 @@
                   <label class="field">Stroke width<input type="number" min="0" max="1000" step="any" id="stroke_width" data-edit></label>
                 </div>
                 <label class="field">Opacity<input type="number" min="0" max="1" step=".05" id="opacity" data-edit></label>
-                <div id="styleTools" class="style-tools" hidden></div>
                 <div class="row" id="cropRow"><button class="btn small" type="button" id="cropImageField">Crop picture</button></div>
                 <div class="row"><button class="btn small" type="button" id="motionPathField">Motion path…</button></div>
                 <label class="field">Alt text<input id="altText" data-edit type="text"></label>
@@ -555,6 +554,8 @@
                 <button class="btn small" type="button" id="modelOptions" hidden>3D viewing options…</button>
                 <label class="switch"><input id="objectLock" data-edit type="checkbox"> <span>Lock object</span></label>
               </div>
+              <div id="styleTools" class="style-tools rbody" hidden></div>
+              <div class="row format-actions" role="group" aria-label="Format painter"><button type="button" class="btn small" id="copyFormat" disabled>Copy format</button><button type="button" class="btn small" id="applyFormat" disabled>Apply format</button><button type="button" class="btn small" id="resetFormat" disabled>Reset style…</button></div>
             </div>
           </details>
           <details class="rsec" id="arrangement">
