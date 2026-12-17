@@ -7,7 +7,7 @@ from applications.tools.slai import find_slai_root
 
 from ..app.settings import UPLOAD_LIMIT
 from ..review import Scope, corrections, deck_texts, slide_checks
-from .routing import route
+from .routing import check_session, route
 
 
 @route("GET", "assistant", locked=False)
@@ -18,11 +18,13 @@ def assistant_status(app, req):
 @route("POST", "assistant/outline", locked=False)
 def read_document(app, req):
     with app.lock:
+        check_session(app, req)
         if "generation" in req.query or "revision" in req.query:
             app.check(req.query)
         version = {"generation": app.generation, "revision": app.document.revision}
     outline = app.assistant.read_document(req.str_query("name", max_len=260), req.bytes(UPLOAD_LIMIT))
     with app.lock:
+        check_session(app, req)
         app.remember(version, "reader", outline)
     return outline
 
@@ -32,6 +34,7 @@ def add_outline(app, req):
     """The chosen slides of the document just read go after the current slide, as one undoable step."""
     data = req.json()
     with app.lock:
+        check_session(app, req)
         outline = app.proposal(data, "reader", "outline_id")
         picks = data.get("picks")
         if (not isinstance(picks, list) or not picks or len(picks) > len(outline["slides"])
@@ -145,6 +148,7 @@ def proofread(app, req):
     ignore = [w for w in ignore if isinstance(w, str)][:2000]
     scope = Scope.parse(data)
     with app.lock:
+        check_session(app, req)
         app.check(data)
         texts = deck_texts(app.document, alt_text=True, scope=scope)
         revision = app.document.revision
@@ -153,6 +157,7 @@ def proofread(app, req):
         texts, revision, root=find_slai_root(), language=data.get("language", "en"), ignore=ignore, proposal=proposal
     )
     with app.lock:
+        check_session(app, req)
         app.remember(data, "language", proposal)
     return result
 
@@ -161,6 +166,7 @@ def proofread(app, req):
 def correct(app, req):
     data = req.json()
     with app.lock:
+        check_session(app, req)
         report = app.proposal(data, "language", "report_id")
         doc = app.document
         before = doc.revision
@@ -184,11 +190,13 @@ def correct(app, req):
 def privacy(app, req):
     data = req.json()
     with app.lock:
+        check_session(app, req)
         app.check(data)
         scope = Scope.parse(data)
         texts = deck_texts(app.document, privacy=True, scope=scope)
     result = app.assistant.privacy(texts)
     with app.lock:
+        check_session(app, req)
         app.check(data)
     categories = {}
     for item in texts:
@@ -206,8 +214,12 @@ def privacy(app, req):
 @route("GET", "assistant/history", locked=False)
 def history(app, req):
     with app.lock:
+        check_session(app, req)
         deck = app.document.document_id
-    return app.assistant.history(deck)
+    result = app.assistant.history(deck)
+    with app.lock:
+        check_session(app, req)
+    return result
 
 
 @route("GET", "assistant/local-history")

@@ -15,7 +15,7 @@ from src.utils.spt import MIME_TYPE, SPTDocument
 from .. import share, sounds
 from ..app.settings import APPEARANCE, MOTION_FRAMES, MOTION_LAYER, WRITER_ASSETS
 from ..workspace import label
-from .routing import route
+from .routing import check_session, route
 
 
 @route("GET", "config")
@@ -140,10 +140,12 @@ def preview_morph(app, req):
 @route("POST", "open", locked=False)
 def open_file(app, req):
     with app.lock:
+        check_session(app, req)
         app.check(req.query)
     document = SPTDocument.from_bytes(req.bytes(DEFAULT_LIMITS.max_archive_bytes))
     document.compile_slide(document.query_slides(limit=1)[0]["id"], authored=True)
     with app.lock:
+        check_session(app, req)
         app.check(req.query)
         if "sid" not in req.params:
             app.replace(document)

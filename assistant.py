@@ -357,21 +357,29 @@ class Assistant:
         try:
             with self._admitted():
                 agent, ledger = self._ledger()
-                with self.hub.timed("Provenance Agent", "record_audit_event"):
+                event_id = event_id or token_hex(16)
+                with self.hub.timed("Provenance Agent", "record_audit_event") as call:
                     outcome = agent.record_audit_event(
                         ledger,
-                        event_id=event_id or token_hex(16),
+                        event_id=event_id,
                         kind=kind,
                         actor={"id": agent_id, "type": "system" if agent_id == "slai.writer" else "ai"},
                         subject={"deck": document_id},
                         revision={"before": before, "after": after},
                         payload=payload,
                     )
-            if isinstance(outcome, dict) and outcome.get("mirrored") is False:
+                    record = outcome.get("record") if isinstance(outcome, dict) else None
+                    if (not isinstance(record, dict) or record.get("event_id") != event_id
+                            or record.get("kind") != kind or record.get("subject") != {"deck": document_id}
+                            or record.get("revision") != {"before": before, "after": after}
+                            or type(outcome.get("mirrored")) is not bool):
+                        call["ok"] = False
+                        return {"recorded": False, "reason": "Provenance returned an unverified event receipt."}
+            if not outcome["mirrored"]:
                 return {"recorded": True, "mirrored": False, "reason": "The provenance store could not mirror this entry."}
-            return {"recorded": True}
-        except Exception as exc:  # noqa: BLE001 - the reason is shown to the person
-            return {"recorded": False, "reason": getattr(exc, "message", None) or str(exc)}
+            return {"recorded": True, "mirrored": True}
+        except Exception:  # The native edit has happened; never echo provider payloads or credentials.
+            return {"recorded": False, "reason": "The Provenance Agent could not confirm recording this event."}
 
     def history(self, document_id):
         with self._admitted():

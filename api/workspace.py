@@ -8,7 +8,7 @@ from applications.tools.server import file_response
 from src.utils.spt import MIME_TYPE
 
 from ..workspace import DEFAULTS, label
-from .routing import ROUTES, _refusals, route
+from .routing import ROUTES, _refusals, check_session, route
 
 
 @route("GET", "save")
@@ -20,12 +20,14 @@ def save_status(app, req):
 def checkpoint(app, req):
     data = req.json()
     with app.lock:
+        check_session(app, req)
         app.check(data)
         name = app.document.title[:96] + ".spt"
     raw = app.autosave.flush(data["generation"], True, data["revision"], detached=data.get("detached") is True)
     if not raw:
         raise Conflict("The deck changed during saving.")
     with app.lock:
+        check_session(app, req)
         app.check(data)
         app.pending_save = (app.document.revision, sha256(raw).hexdigest(), data.get("detached") is True)
     return file_response(raw, name, MIME_TYPE)
@@ -53,7 +55,10 @@ def saved(app, req):
 
 @ROUTES.route("GET", "/api/workspace")
 def workspace(app, req):
-    return app.listing()
+    with app.guard:
+        if app.closing:
+            raise Conflict("The application is closing.")
+        return app.listing()
 
 
 @ROUTES.route("POST", "/api/workspace")
@@ -61,6 +66,9 @@ def layout(app, req):
     with _refusals():
         data = req.json()
         action = data.get("action", "view")
+        with app.guard:
+            if app.closing:
+                raise Conflict("The application is closing.")
         if action == "close":
             return app.close_tabs(data["tabs"], data.get("discard") is True)
         if action == "reopen":

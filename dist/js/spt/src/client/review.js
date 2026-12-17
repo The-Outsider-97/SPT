@@ -49,7 +49,8 @@ function findings(editor, target, result, privacy) {
     const paint = () => replace(list, ...findings.filter(f => !severity.value || severity.value === (f.severity || "Unrated")).map(f => h("li", {}, link(editor, f), h("p", { text: f.message || f.kind }), f.severity ? note("Severity · " + f.severity) : null)));
     severity.onchange = paint;
     paint();
-    replace(target, note(privacy ? "Scanned " + scanned + " of " + total + " text blocks." : "SPT checked " + scanned + (scanned === 1 ? " slide." : " slides.")), truncated ? note("Results are incomplete. Review a smaller scope to check the rest.", true) : null, severity.options.length > 2 ? severity : null, list, privacy ? note("Includes hidden content within scope. Pictures and embedded files are not read. Some personal data can be missed.") : null);
+    replace(target, note(privacy ? "Scanned " + scanned + " of " + total + " text blocks." : "SPT checked " + scanned + (scanned === 1 ? " slide." : " slides.")), truncated ? note("Results are incomplete. Review a smaller scope to check the rest.", true) : null, severity.options.length > 2 ? severity : null, list, privacy ? note("Includes hidden content within scope. Some personal data can be missed; this is not export clearance.") : null, privacy && result.coverage ? note("Submitted categories: " + Object.entries(result.coverage.submitted_blocks)
+        .map(([field, count]) => field.replace(/_/g, " ") + " (" + count + ")").join(", ")) : null, privacy && result.coverage ? note("Not inspected: " + result.coverage.uninspected.join("; ") + ".", true) : null);
 }
 function suggestions(editor, target, report, ignored, rerun, correct) {
     const chosen = new Map();
