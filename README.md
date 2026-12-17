@@ -264,3 +264,8 @@ Local Assistant proposals expire after 15 minutes and are bound to their deck ge
 The `app/` package owns the startup path, local server composition, deck sessions and proposal transaction boundary. The `api/` package contains the HTTP adapters grouped by responsibility. Both use the existing shared SLAI server, router and native SPT facade; there is no second document engine, agent hub or recovery store. Existing `python -m applications.spt` and `applications.spt.server` imports remain supported. See [architecture and extension rules](docs/ARCHITECTURE.md).
 
 The Assistant rechecks the captured deck generation and revision after admission to the shared provider lock and before sending document content. Queued work times out after 30 seconds; existing requests are still limited to four admitted operations. Obsolete privacy scans stop before the next batch; running opaque model calls are not interrupted. Proofreading proposals include the exact selected object IDs and slide ID in their integrity envelope. Provenance confirmation also checks the returned actor and payload. These are local safeguards, not SLAI Governance qualification or a newly enabled multi-agent workflow.
+
+
+### Declarative interaction foundations (SPT 03)
+
+See [interaction foundations](docs/INTERACTION_FOUNDATIONS.md) for the paired native history-return action, structural navigation review, example generator, compatibility boundaries and outstanding qualification requirements.
