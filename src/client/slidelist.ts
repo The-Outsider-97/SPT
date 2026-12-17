@@ -1,6 +1,6 @@
 /** The slide thumbnails on the left: click to open, drag to reorder, right-click (or the menu key) for the slide menu. */
 import type { Clipboard } from "./clipboard.js";
-import { confirmDialog, h, openMenu, promptDialog } from "./kit.js";
+import { confirmDialog, h, openDialog, openMenu, promptDialog } from "./kit.js";
 import { display, type Scene } from "./scene.js";
 import { roleName } from "./templates.js";
 import type { Editor, SlideRef } from "./types.js";
@@ -256,5 +256,72 @@ export function slideList(editor: Editor, list: HTMLElement, copies: Clipboard) 
       (restored ?? current)?.focus({ preventScroll: true });
     }
   }
-  return { render, shift, picks, preview, remove };
+  /** Bounded thumbnail overview. Navigation and reordering reuse the native slide list operations. */
+  function sorter(): void {
+    const generation = editor.model.generation, pageSize = 24;
+    let page = 0, busy = false;
+    const search = h("input", { type: "search", placeholder: "Find a slide title", attrs: { "aria-label": "Find a slide title" } });
+    const visibility = h("select", { attrs: { "aria-label": "Slide visibility" } },
+      new Option("All slides", "all"), new Option("Visible slides", "visible"), new Option("Hidden slides", "hidden"));
+    const status = h("p", { class: "muted", attrs: { role: "status" } });
+    const grid = h("div", { class: "slide-sorter-grid", attrs: { role: "group", "aria-label": "Slide thumbnails" } });
+    const previous = h("button", { class: "btn", type: "button", text: "Previous page" });
+    const next = h("button", { class: "btn", type: "button", text: "Next page" });
+    const handle = openDialog({ title: "Slide sorter", size: "wide", cancelLabel: "Close", focus: () => search,
+      body: h("div", { class: "slide-sorter" }, h("div", { class: "row" }, search, visibility),
+        h("p", { class: "muted", text: "Open a slide or move it within the full deck order. Each move can be undone." }),
+        status, grid, h("div", { class: "row" }, previous, next)) });
+    const active = () => handle.el.isConnected && editor.model.generation === generation;
+    const filtered = () => editor.model.slides.filter(slide =>
+      slide.title.toLowerCase().includes(search.value.trim().toLowerCase()) &&
+      (visibility.value === "all" || slide.hidden === (visibility.value === "hidden")));
+    async function reorder(id: string, delta: number): Promise<void> {
+      if (!active() || busy) return;
+      busy = true;
+      for (const control of handle.el.querySelectorAll<HTMLButtonElement | HTMLInputElement | HTMLSelectElement>(".slide-sorter button, .slide-sorter input, .slide-sorter select")) control.disabled = true;
+      try { await shift(id, delta); }
+      finally {
+        busy = false;
+        search.disabled = visibility.disabled = false;
+        if (active()) {
+          const index = filtered().findIndex(s => s.id === id);
+          if (index >= 0) page = Math.floor(index / pageSize);
+          paint();
+          grid.querySelector<HTMLButtonElement>('button[data-open-slide="' + CSS.escape(id) + '"]')?.focus();
+        }
+      }
+    }
+    function paint(): void {
+      if (!active()) return;
+      const slides = filtered(), pages = Math.max(1, Math.ceil(slides.length / pageSize));
+      page = Math.min(Math.max(0, page), pages - 1);
+      previous.disabled = page === 0;
+      next.disabled = page >= pages - 1;
+      status.textContent = slides.length + " matching slides · Page " + (page + 1) + " of " + pages;
+      const visible = slides.slice(page * pageSize, (page + 1) * pageSize);
+      const thumbs: { node: SVGSVGElement; id: string }[] = [];
+      grid.replaceChildren(...visible.map(slide => {
+        const at = position(slide.id);
+        const title = (at + 1) + " · " + slide.title + (slide.hidden ? " (hidden)" : "");
+        const thumb = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+        thumb.setAttribute("aria-hidden", "true");
+        thumbs.push({ node: thumb, id: slide.id });
+        const open = h("button", { class: "btn sorter-open", type: "button",
+          attrs: { "aria-current": slide.id === editor.model.slide.id ? "true" : null, "data-open-slide": slide.id },
+          on: { click: () => { if (!active() || busy || !slideOf(slide.id)) return; handle.close(); void editor.switchTo(slide.id); } } },
+          thumb, h("span", { text: title }));
+        const moveButton = (delta: number) => h("button", { type: "button", class: "btn small", text: delta < 0 ? "Move up" : "Move down",
+          disabled: delta < 0 ? at <= 0 : at >= editor.model.slides.length - 1,
+          attrs: { "aria-label": (delta < 0 ? "Move up: " : "Move down: ") + title },
+          on: { click: () => void reorder(slide.id, delta) } });
+        return h("div", { class: "sorter-card" }, open, h("div", { class: "row" }, moveButton(-1), moveButton(1)));
+      }));
+      for (const {node, id} of thumbs) preview(node, id);
+    }
+    search.oninput = visibility.onchange = () => { page = 0; paint(); };
+    previous.onclick = () => { page--; paint(); };
+    next.onclick = () => { page++; paint(); };
+    paint();
+  }
+  return { render, shift, picks, preview, remove, sorter };
 }
