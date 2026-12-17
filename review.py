@@ -8,6 +8,8 @@ from pathlib import PurePath
 
 from applications.tools.errors import BadRequest
 
+from .smart_review import MAX_SCENE_OBJECTS, MAX_SCENE_SLIDES, animation_findings, chart_findings, scene_findings
+
 MAX_TEXT = 200_000
 MAX_BLOCKS = 10_000
 MAX_FINDINGS = 500
@@ -160,6 +162,7 @@ def deck_texts(doc, *, alt_text=False, privacy=False, scope=Scope()):
 def slide_checks(doc, scope):
     """SPT's structural checks are independent of any installed model or language pack."""
     found, scanned, count = [], 0, 0
+    limited = False
     titles = Counter(row["title"].strip().casefold() for row in doc.query_slides(limit=None)) if scope.kind == "deck" else {}
     for number, slide in scope.slides(doc):
         scanned += 1
@@ -203,13 +206,32 @@ def slide_checks(doc, scope):
                 continue
             if obj["id"] not in reading_order:
                 flag("object", "This object is absent from the slide reading order.", obj)
+            if obj["kind"] == "chart":
+                for message in chart_findings(obj["payload"]):
+                    flag("object", message, obj)
             if obj["kind"] in ("image", "sdrw", "sgeo", "chart"):
                 alt = (access.get("alt_text") or "").strip().casefold()
                 if alt in ("", "image", "picture", "drawing", "chart", "sdrw", "sgeo") or PurePath(alt).suffix in {
                     ".sdrw", ".sgeo", ".svg", ".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp",
                 }:
                     flag("alt", "Describe the visual's meaning in the alt text.", obj)
-    return {"findings": found, "scanned": scanned, "total": count, "truncated": count > len(found)}
+        # The scoped list contains only selected objects. The native scene
+        # and full slide retain their neighbours for contextual analysis.
+        full = doc.slide_details(slide["id"]) if scope.ids else slide
+        objects = {e["id"]: e for e in full["elements"]}
+        selected = scope.ids if scope.ids else None
+        if scanned <= MAX_SCENE_SLIDES and len(objects) <= MAX_SCENE_OBJECTS:
+            scene = doc.compile_slide(slide["id"], authored=True)
+            if len(scene["commands"]) <= MAX_SCENE_OBJECTS:
+                for eid, message in scene_findings(scene, full, selected):
+                    flag("object", message, objects[eid])
+            else:
+                limited = True
+        else:
+            limited = True
+        for eid, message in animation_findings(full, selected):
+            flag("object", message, objects[eid])
+    return {"findings": found, "scanned": scanned, "total": count, "truncated": limited or count > len(found)}
 
 
 def _splice(runs, start, end, replacement):
