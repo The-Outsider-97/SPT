@@ -449,3 +449,21 @@ def test_assistant_admission_is_bounded_and_releases_after_exception():
             raise ValueError("provider failed")
     with assistant._admitted():
         pass
+
+
+def test_privacy_chart_data_is_scoped_and_coverage_never_certifies_export():
+    app = privacy_app(Scan())
+    doc = app.document
+    sid = doc.query_slides()[0]["id"]
+    obj = doc.add_chart(sid, [dict(name="Revenue", values=[12345678, 42])], BOX,
+                        categories=["One", "Two"], alt_text="Data")
+    data = request(app, scope="selection", slide=sid, element_ids=[obj])
+    report = server.privacy(app, data)
+    coverage = report["coverage"]
+    assert coverage["scope"] == "selection" and not coverage["complete"]
+    assert coverage["submitted_blocks"]["chart_value"] == 2
+    assert "notes" not in coverage["submitted_blocks"] and "comment" not in coverage["submitted_blocks"]
+    assert "embedded file contents" in coverage["uninspected"]
+    assert "12345678" not in str(report)
+    assert all(item["element_id"] == obj for item in deck_texts(
+        doc, privacy=True, scope=Scope.parse(data.json())))
