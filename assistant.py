@@ -17,11 +17,12 @@ from __future__ import annotations
 import importlib
 import importlib.util
 import re
+from contextlib import contextmanager
 from hashlib import sha256
 from pathlib import Path, PurePosixPath
 from secrets import token_hex
 from tempfile import TemporaryDirectory
-from threading import RLock
+from threading import BoundedSemaphore, RLock
 
 from applications.tools.agents import AgentHub, AgentSpec
 from applications.tools.errors import BadRequest, DependencyMissing
@@ -77,7 +78,19 @@ class Assistant:
         self.data_dir = Path(data_dir) if data_dir else None
         self.proofreader_module = proofreader_module
         self.lock = RLock()  # agents are used one request at a time
+        self._admission = BoundedSemaphore(4)  # one running and at most three waiting
         self._proofreader = None
+
+    @contextmanager
+    def _admitted(self):
+        """Bound provider work without holding a deck lock. No cancellation claim."""
+        if not self._admission.acquire(blocking=False):
+            raise BadRequest("The Assistant is busy. Try again after a current check finishes.")
+        try:
+            with self.lock:
+                yield
+        finally:
+            self._admission.release()
 
     def status(self):
         """Cheap: says which agents this SLAI checkout has, without loading any of them."""
@@ -97,7 +110,7 @@ class Assistant:
             raise BadRequest("Choose a Word (.docx), PDF, Markdown, text or HTML file.")
         if not raw:
             raise BadRequest("That file is empty.")
-        with self.lock, TemporaryDirectory(prefix="spt-read-") as folder:
+        with self._admitted(), TemporaryDirectory(prefix="spt-read-") as folder:
             path = Path(folder) / ("document" + suffix)
             path.write_bytes(raw)
             agent = self.hub.require("reader")
@@ -232,7 +245,7 @@ class Assistant:
                   for i, item in enumerate(texts)]
         if not blocks:
             raise BadRequest("There is no text in this scope to proofread.")
-        with self.lock:
+        with self._admitted():
             checker = self._writer_proofreader(root)
             if checker is None:
                 if language != "en":
@@ -293,7 +306,7 @@ class Assistant:
     def privacy(self, texts):
         """Respect DataID's collection and result limits. Never echo excerpts of private text."""
         findings, seen, scanned, limited = [], set(), 0, False
-        with self.lock:
+        with self._admitted():
             detector = self.hub.require("privacy").data_id
             batch = min(128, getattr(detector, "max_collection_items", 128))
             if batch < 1:
@@ -342,7 +355,7 @@ class Assistant:
     def record(self, kind, agent_id, document_id, before, after, payload, *, event_id=None):
         """Note a change made from an agent's proposal. The change has happened either way, so a failure is reported, not raised."""
         try:
-            with self.lock:
+            with self._admitted():
                 agent, ledger = self._ledger()
                 with self.hub.timed("Provenance Agent", "record_audit_event"):
                     outcome = agent.record_audit_event(
@@ -361,7 +374,7 @@ class Assistant:
             return {"recorded": False, "reason": getattr(exc, "message", None) or str(exc)}
 
     def history(self, document_id):
-        with self.lock:
+        with self._admitted():
             agent, ledger = self._ledger()
             with self.hub.timed("Provenance Agent", "verify_audit") as call:
                 verdict = agent.verify_audit(ledger)
