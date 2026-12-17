@@ -690,7 +690,11 @@ const on = (id: string, run: () => unknown, unavailable?: () => string | undefin
   commands.register(id, run, button(id), commandInfo[id], () => model.read_only && mutating.has(id) ? "This presentation is read-only." : unavailable?.());
 function commandSearch(): void {
   if (!model || homePage.visible()) { message("Open a presentation in the editor to search its commands and content."); return; }
-  if (pending) { message("Finish the pending edit before opening command search."); return; }
+  if (pending) {
+    const origin = model.generation;
+    void chain.then(() => { if (model.generation === origin && !homePage.visible() && !document.querySelector("dialog[open]")) commandSearch(); });
+    return;
+  }
   const generation = model.generation, slide = model.slide.id, revision = model.revision;
   const current = () => model.generation === generation && model.slide.id === slide && model.revision === revision && !homePage.visible() && pending === 0;
   commands.palette([
@@ -770,8 +774,8 @@ on("insertModel", insertModel);
 on("modelOptions", modelOptions);
 on("arrange", () => arrange({ axis: select("axis").value, mode: select("alignment").value }));
 on("arrangeMenu", () => openMenu($("arrangeMenu"), [
-  { label: "Bring to front", icon: "chevron-up", run: () => commands.execute("bringFront") },
-  { label: "Send to back", icon: "chevron-down", run: () => commands.execute("sendBack") },
+  { label: "Bring to front", icon: "chevron-up", run: () => void commands.execute("bringFront") },
+  { label: "Send to back", icon: "chevron-down", run: () => void commands.execute("sendBack") },
 ], { label: "Order" }));
 on("deleteObject", removeObjects);
 on("groupMenu", () => openMenu($("groupMenu"), [
