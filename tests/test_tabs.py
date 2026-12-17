@@ -79,7 +79,7 @@ def test_agent_completes_in_origin_after_switch_and_rejects_stale_or_foreign(tmp
     started, resume = Event(), Event()
 
     class DelayedReader:
-        def read_document(self, name, data):
+        def read_document(self, name, data, *, revalidate=None):
             started.set()
             assert resume.wait(5)
             return {"id": "proposal", "name": name, "slides": [{"title": "Plan", "lines": [], "notes": []}]}
