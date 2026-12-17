@@ -14,7 +14,7 @@ const dataURL = (blob) => new Promise((resolve, reject) => {
 async function picture(generation, scene, type, assets) {
     for (const command of scene.commands) {
         const isModel = command.kind === "sgeo" && !!command.payload.view?.dynamic3d;
-    const id = (isModel || ["image", "sdrw"].includes(command.kind)) ? command.payload.asset_id : "";
+        const id = (isModel || ["image", "sdrw"].includes(command.kind)) ? command.payload.asset_id : "";
         if (id && !assets.has(id)) {
             const response = await fetch("/api/docs/" + encodeURIComponent(generation) + (isModel ? "/models/" : "/images/") + id, { credentials: "same-origin" });
             if (!response.ok)
@@ -34,7 +34,7 @@ async function picture(generation, scene, type, assets) {
     const prior = setAssetSource((id) => assets.get(id) ?? "");
     try {
         svg.append(css, draw(scene));
-    await snapshotModelViews(svg);
+        await snapshotModelViews(svg);
     }
     finally {
         setAssetSource(prior);
@@ -104,7 +104,7 @@ export function sharing(editor, review) {
         refresh();
         openDialog({
             title: "Share", cancelLabel: "Close",
-            body: [labelled("Format", kind), labelled("File name", name), passwordRow, notesRow, hiddenRow, labelled("Deliver", where), info, result],
+            body: [h("p", { class: "muted", text: "Create a separate delivery copy. Use Save .spt for the editable native presentation. Check the format losses and review private content before sharing." }), labelled("Format", kind), labelled("File name", name), passwordRow, notesRow, hiddenRow, labelled("Deliver", where), info, result],
             actions: [
                 { label: "Print…", run: async () => { await print(); return undefined; } },
                 { label: "Review deck", run: () => { queueMicrotask(review); return true; } },

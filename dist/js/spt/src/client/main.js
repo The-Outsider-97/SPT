@@ -5,7 +5,7 @@ import { recovery } from "./recovery.js";
 import { draftLog } from "./draftlog.js";
 import { richText } from "./richtext.js";
 import { findReplace } from "./findreplace.js";
-import { stylePanel } from "./styling.js";
+import { formatTools, stylePanel } from "./styling.js";
 import { layersPanel } from "./layers.js";
 import { shapeTool } from "./shapes.js";
 import { dataTool } from "./data.js";
@@ -26,6 +26,9 @@ import { motionPath } from "./path.js";
 import { display, notesOf, textOf } from "./scene.js";
 import { sharing } from "./share.js";
 import { ribbon } from "./ribbon.js";
+import { commandRegistry } from "./commands.js";
+import { sectionTools } from "./sections.js";
+import { workspaceTools } from "./workspace.js";
 import { slideList } from "./slidelist.js";
 import { templates } from "./templates.js";
 import { snapping } from "./snap.js";
@@ -120,6 +123,8 @@ function render(next) {
     select("slidePick").value = slide.id;
     button("moveMenu").disabled = model.slides.length < 2;
     button("removeSlide").disabled = model.slides.length <= 1;
+    button("manageSections").disabled = !Array.isArray(model.sections) || model.read_only === true;
+    button("manageSections").title = Array.isArray(model.sections) ? "Manage native sections" : "Requires a paired SLAI version with native section editing";
     button("undo").disabled = !model.history.undo;
     button("redo").disabled = !model.history.redo;
     field("slideTitle", slide.title);
@@ -135,7 +140,7 @@ function render(next) {
     $("sizeLabel").textContent = `${canvas.width} × ${canvas.height} pt`;
     surface.style.setProperty("--ratio", String(canvas.width / canvas.height));
     const link = select("linkTarget").value;
-    select("linkTarget").replaceChildren(new Option("No link", ""), ...(historyReturn ? [new Option("Return to previous visit", "@return")] : []), ...(declarativeInteractions ? [Object.assign(new Option("Ordered interaction (edit below)", "@sequence"), {disabled:true})] : []), ...listLabels());
+    select("linkTarget").replaceChildren(new Option("No link", ""), ...(historyReturn ? [new Option("Return to previous visit", "@return")] : []), ...(declarativeInteractions ? [Object.assign(new Option("Ordered interaction (edit below)", "@sequence"), { disabled: true })] : []), ...listLabels());
     if (drafts.has("linkTarget"))
         select("linkTarget").value = link;
     paintSelection();
@@ -162,19 +167,20 @@ function paintSelection() {
     const o = objects.length === 1 ? objects[0] : null;
     $("count").textContent = selection.size ? `${selection.size} selected` : String(model.slide.elements.length);
     $("objectForm").hidden = !o;
-    for (const id of ["arrange", "arrangeMenu"])
-        button(id).disabled = !selection.size;
-    button("deleteObject").disabled = !selection.size || objects.some((i) => i.locked);
+    for (const id of ["arrange", "arrangeMenu", "deleteObject"])
+        button(id).disabled = !editableSelection();
     button("copyObjects").disabled = !selection.size;
-    button("groupMenu").disabled = !canGroup(objects) && !canUngroup(objects);
+    button("groupMenu").disabled = !editableSelection() || (!canGroup(objects) && !canUngroup(objects));
     effects.offer();
     keys.changed();
     button("cropImage").disabled = !crop.target();
     button("motionPath").disabled = !paths.target();
     button("insertModel").disabled = !model.dynamic_models;
-  button("modelOptions").hidden = !o || o.kind !== "sgeo" || !o.payload.view?.dynamic3d;
-  button("modelOptions").disabled = !o || o.locked;
-  button("interactionEdit").disabled = !o || o.locked || o.kind === "group" || Boolean(o.placeholder);
+    button("modelOptions").hidden = !o || o.kind !== "sgeo" || !o.payload.view?.dynamic3d;
+    button("modelOptions").disabled = !o || o.locked;
+    button("interactionEdit").disabled = !o || o.locked || o.kind === "group" || Boolean(o.placeholder);
+    styleTool.panel();
+    formatButtons();
     if (!o) {
         void dataTools.panel();
         return;
@@ -194,7 +200,6 @@ function paintSelection() {
     field("objectText", o.payload.paragraphs ? textOf(o.payload) : "");
     void shapesTool.panel();
     void dataTools.panel();
-    styleTool.panel();
     const style = (model.scene.commands.find((c) => c.id === o.id)?.style || o.style);
     field("color", hex(o.kind === "text" ? style.color : style.fill, o.kind === "text" ? "#172c25" : "#427865"));
     field("fontSize", style.font_size || 24);
@@ -282,7 +287,8 @@ function draftOperations() {
             updates["locked"] = input("objectLock").checked;
         if (drafts.has("linkTarget")) {
             const target = select("linkTarget").value;
-            if (target !== "@sequence") ops.push(target === "@return" && historyReturn ? { op: "set_object_action", element_id: o.id, action: { kind: "return" } } : { op: "set_slide_link", element_id: o.id, target_slide_id: target || null });
+            if (target !== "@sequence")
+                ops.push(target === "@return" && historyReturn ? { op: "set_object_action", element_id: o.id, action: { kind: "return" } } : { op: "set_slide_link", element_id: o.id, target_slide_id: target || null });
         }
         if (Object.keys(updates).length)
             ops.push({ op: "update_element", element_id: o.id, updates, unlock: o.locked && updates["locked"] === false });
@@ -384,6 +390,12 @@ async function addTextBox(at, slide) {
             op: "insert_object", slide_id: model.slide.id, element_id: id, kind: "text", bounds: { x, y, width, height },
             name: "Text " + (model.slide.elements.length + 1), text: "", style: { text_fit: "grow" },
         }], {}, [id]);
+    // The box opens for typing only if the keyboard is still free: words already going into the Text field (or any other field)
+    // stay there, and a key pressed meanwhile must not land in an editor that opened underneath it.
+    const held = document.activeElement;
+    const typingElsewhere = drafts.size > 0 || (held instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(held.tagName) && !surface.contains(held));
+    if (typingElsewhere)
+        return;
     fresh = id;
     editText();
 }
@@ -397,14 +409,15 @@ async function addObject(kind) {
             name: (isText ? "Text " : "Shape ") + (model.slide.elements.length + 1), text: isText ? "Your text" : "", style: isText ? {} : { fill: "@accent2" },
         }], {}, [id]);
 }
-const arrange = (attrs) => edit([{ op: "arrange_elements", slide_id: model.slide.id, element_ids: [...selection], ...attrs }]);
-const removeObjects = () => edit(chosen().map((o) => ({ op: "remove_element", element_id: o.id })), {}, []);
+const editableSelection = () => selection.size > 0 && chosen().length === selection.size && !model.read_only && !chosen().some(o => o.locked || o.edit_hidden || o.visible === false);
+const arrange = (attrs) => editableSelection() ? edit([{ op: "arrange_elements", slide_id: model.slide.id, element_ids: [...selection], ...attrs }]) : undefined;
+const removeObjects = () => editableSelection() ? edit(chosen().map((o) => ({ op: "remove_element", element_id: o.id })), {}, []) : undefined;
 function history(action) {
     void edit();
     return edit([], { action });
 }
-const group = () => (canGroup(chosen()) ? edit([{ op: "group_elements", slide_id: model.slide.id, element_ids: [...selection], group_id: crypto.randomUUID() }]) : undefined);
-const ungroup = () => (canUngroup(chosen()) ? edit([{ op: "ungroup_elements", slide_id: model.slide.id, element_ids: [...selection] }]) : undefined);
+const group = () => (editableSelection() && canGroup(chosen()) ? edit([{ op: "group_elements", slide_id: model.slide.id, element_ids: [...selection], group_id: crypto.randomUUID() }]) : undefined);
+const ungroup = () => (editableSelection() && canUngroup(chosen()) ? edit([{ op: "ungroup_elements", slide_id: model.slide.id, element_ids: [...selection] }]) : undefined);
 /* ------------------------------------------------------------------ files and the show */
 function downloadCopy() {
     void session?.finish(true);
@@ -436,39 +449,45 @@ function present(current, detached = false) {
         location.assign("/present.html");
     });
 }
-
 function insertModel() {
-  const file = h("input", {type:"file", accept:".sgeo,.glb"});
-  const alt = h("input", {type:"text", attrs:{maxlength:2000}});
-  openDialog({title:"Insert 3D model", size:"narrow",
-    body:[labelled("Model (SGEO or lossless GLB)",file),labelled("Description",alt)],
-    actions:[{label:"Insert model",kind:"primary",run:async ()=>{
-      const picked=file.files?.[0]; if(!picked||!alt.value.trim())throw Error("Choose and describe a 3D model.");
-      await edit();
-      const next=await api.upload("/model"+queryString({...version(),slide:model.slide.id,name:picked.name,alt:alt.value.trim()}),picked);
-      resetSelection(next.selected_object?[next.selected_object]:[]);
-      render(next); message(next.warnings?.join(" ")||"3D model inserted");
-      return true;
-    }}]});
+    const file = h("input", { type: "file", accept: ".sgeo,.glb" });
+    const alt = h("input", { type: "text", attrs: { maxlength: 2000 } });
+    openDialog({ title: "Insert 3D model", size: "narrow",
+        body: [labelled("Model (SGEO or lossless GLB)", file), labelled("Description", alt)],
+        actions: [{ label: "Insert model", kind: "primary", run: async () => {
+                    const picked = file.files?.[0];
+                    if (!picked || !alt.value.trim())
+                        throw Error("Choose and describe a 3D model.");
+                    await edit();
+                    const next = await api.upload("/model" + queryString({ ...version(), slide: model.slide.id, name: picked.name, alt: alt.value.trim() }), picked);
+                    resetSelection(next.selected_object ? [next.selected_object] : []);
+                    render(next);
+                    message(next.warnings?.join(" ") || "3D model inserted");
+                    return true;
+                } }] });
 }
 function modelOptions() {
-  const o=chosen()[0]; if(!o||o.locked||!o.payload.view?.dynamic3d)return;
-  const config=o.payload.view.dynamic3d;
-  const auto=h("input",{type:"checkbox"}); auto.checked=config.enabled;
-  const number=(value,min,max,step=1)=>h("input",{type:"number",value:String(value),attrs:{min,max,step}});
-  const choice=(value,choices)=>{const el=h("select",{});el.replaceChildren(...choices.map(k=>new Option(k,k)));el.value=value;return el;};
-  const axis=config.axis.map((n)=>number(n,-1000000,1000000,.01));
-  const speed=number(config.speed,-360,360,.1),range=number(config.range,.01,360,.01),cycles=number(config.cycles,1,1000);
-  const yaw=number(config.yaw,-360,360,.1),pitch=number(config.pitch,-85,85,.1),zoom=number(config.zoom,.25,4,.01);
-  const mode=choice(config.mode,["turntable","orbit"]),loop=choice(config.loop,["continuous","once","finite","ping_pong"]),projection=choice(config.projection,["perspective","orthographic"]);
-  openDialog({title:"3D viewing options",body:[labelled("Automatic rotation",auto),labelled("Rotation mode",mode),labelled("Axis X",axis[0]),labelled("Axis Y",axis[1]),labelled("Axis Z",axis[2]),labelled("Signed degrees per second",speed),labelled("Range in degrees",range),labelled("Loop",loop),labelled("Cycles (finite mode)",cycles),labelled("Projection",projection),labelled("Camera yaw",yaw),labelled("Camera pitch",pitch),labelled("Camera zoom",zoom)],
-    actions:[{label:"Apply",kind:"primary",run:async ()=>{
-      const view={enabled:auto.checked,axis:mode.value==="orbit"?[0,0,1]:axis.map((i)=>i.valueAsNumber),speed:speed.valueAsNumber,range:range.valueAsNumber,mode:mode.value,loop:loop.value,cycles:cycles.valueAsNumber,projection:projection.value,yaw:yaw.valueAsNumber,pitch:pitch.valueAsNumber,zoom:zoom.valueAsNumber};
-      if(![...view.axis,view.speed,view.range,view.cycles,view.yaw,view.pitch,view.zoom].every(Number.isFinite)||!Math.hypot(...view.axis))throw Error("Enter valid numeric 3D viewing settings.");
-      await edit([{op:"update_element",element_id:o.id,updates:{payload:{...o.payload,view:{...o.payload.view,dynamic3d:view}}}}]);return true;
-    }}]});
+    const o = chosen()[0];
+    if (!o || o.locked || !o.payload.view?.dynamic3d)
+        return;
+    const config = o.payload.view.dynamic3d;
+    const auto = h("input", { type: "checkbox" });
+    auto.checked = config.enabled;
+    const number = (value, min, max, step = 1) => h("input", { type: "number", value: String(value), attrs: { min, max, step } });
+    const choice = (value, choices) => { const el = h("select", {}); el.replaceChildren(...choices.map(k => new Option(k, k))); el.value = value; return el; };
+    const axis = config.axis.map((n) => number(n, -1000000, 1000000, .01));
+    const speed = number(config.speed, -360, 360, .1), range = number(config.range, .01, 360, .01), cycles = number(config.cycles, 1, 1000);
+    const yaw = number(config.yaw, -360, 360, .1), pitch = number(config.pitch, -85, 85, .1), zoom = number(config.zoom, .25, 4, .01);
+    const mode = choice(config.mode, ["turntable", "orbit"]), loop = choice(config.loop, ["continuous", "once", "finite", "ping_pong"]), projection = choice(config.projection, ["perspective", "orthographic"]);
+    openDialog({ title: "3D viewing options", body: [labelled("Automatic rotation", auto), labelled("Rotation mode", mode), labelled("Axis X", axis[0]), labelled("Axis Y", axis[1]), labelled("Axis Z", axis[2]), labelled("Signed degrees per second", speed), labelled("Range in degrees", range), labelled("Loop", loop), labelled("Cycles (finite mode)", cycles), labelled("Projection", projection), labelled("Camera yaw", yaw), labelled("Camera pitch", pitch), labelled("Camera zoom", zoom)],
+        actions: [{ label: "Apply", kind: "primary", run: async () => {
+                    const view = { enabled: auto.checked, axis: mode.value === "orbit" ? [0, 0, 1] : axis.map((i) => i.valueAsNumber), speed: speed.valueAsNumber, range: range.valueAsNumber, mode: mode.value, loop: loop.value, cycles: cycles.valueAsNumber, projection: projection.value, yaw: yaw.valueAsNumber, pitch: pitch.valueAsNumber, zoom: zoom.valueAsNumber };
+                    if (![...view.axis, view.speed, view.range, view.cycles, view.yaw, view.pitch, view.zoom].every(Number.isFinite) || !Math.hypot(...view.axis))
+                        throw Error("Enter valid numeric 3D viewing settings.");
+                    await edit([{ op: "update_element", element_id: o.id, updates: { payload: { ...o.payload, view: { ...o.payload.view, dynamic3d: view } } } }]);
+                    return true;
+                } }] });
 }
-
 function insertImage() {
     const file = h("input", { type: "file", id: "imageFile", accept });
     const alt = h("input", { type: "text", id: "imageDescription", attrs: { maxlength: 2000 } });
@@ -507,11 +526,11 @@ function settings() {
     });
 }
 function shortcuts() {
-    const rows = [["F5 / Shift+F5", "Present from the start / this slide"], ["Ctrl+S", "Save .spt"], ["Ctrl+Z / Ctrl+Y", "Undo / redo"],
-        ["Ctrl+C / X / V", "Copy, cut and paste objects or slides"], ["Ctrl+D", "Duplicate"], ["Ctrl+A", "Select everything on the slide"],
+    const rows = [["Ctrl+K / Cmd+K", "Search commands, slide titles and current-slide objects"], ["F5 / Shift+F5", "Present from the start / this slide"], ["Ctrl+S", "Save .spt"], ["Ctrl+Z / Ctrl+Y", "Undo / redo"],
+        ["Ctrl+C / X / V", "Copy, cut and paste objects or slides"], ["Ctrl+D", "Duplicate"], ["Ctrl+A", "Select visible objects on the slide"],
         ["Arrows", "Move the selection 1 pt (Shift: 10 pt), with the slide focused"], ["Delete", "Delete the selection, or the focused thumbnail"],
         ["Shift+click", "Select several objects"], ["Drag on empty slide", "Select everything inside the box"], ["Ctrl+G / Ctrl+Shift+G", "Group / ungroup"],
-        ["F2", "Edit selected text or shape"], ["Double-click in a group", "Select one object of the group"], ["Alt while dragging", "Ignore the grid and snap lines"],
+        ["F2", "Edit selected text or shape"], ["F6 (while editing text)", "Move focus between text and its formatting toolbar"], ["Ctrl+Enter (while editing text)", "Commit text editing"], ["Double-click in a group", "Select one object of the group"], ["Alt while dragging", "Ignore the grid and snap lines"],
         ["Drag a handle", "Resize (Shift keeps or frees the proportions, Alt ignores the grid and lines)"],
         ["Alt+Up / Down", "Move the focused slide"], ["Right-click", "Slide and object menus"]];
     openDialog({
@@ -531,11 +550,12 @@ const editor = {
     get draft() { return log; },
 };
 const interactions = interactionTools(editor, (node, id) => slides.preview(node, id), () => {
-  select("reviewScope").value = "deck";
-  document.querySelector('[aria-controls="tabAssistant"]')?.click();
-  void agents.slides();
+    select("reviewScope").value = "deck";
+    document.querySelector('[aria-controls="tabAssistant"]')?.click();
+    void agents.slides();
 });
-for (const [id, open] of [["interactionVariables",interactions.variables],["interactionEdit",interactions.action],["interactionGraph",interactions.graph],["interactionRehearse",interactions.rehearse]]) button(id).onclick = () => void open().catch(e=>message(friendly(e),true));
+for (const [id, open] of [["interactionVariables", interactions.variables], ["interactionEdit", interactions.action], ["interactionGraph", interactions.graph], ["interactionRehearse", interactions.rehearse]])
+    button(id).onclick = () => void open().catch(e => message(friendly(e), true));
 const journal = recovery(editor, (state, note) => tabs.adopt(state, note), () => drafts.size > 0 || Boolean(inline) || log.count() > 0, state => tabs.update(state), () => pending + log.count());
 const log = draftLog(editor, { recovered: (note) => { journal.note("Draft recovered"); message(note); }, changed: markDirty, homeOpen: () => homePage.visible() });
 const assets = uploads(editor, finishTools);
@@ -570,9 +590,18 @@ const finder = findReplace(editor);
 const shapesTool = shapeTool(editor, coord);
 const dataTools = dataTool(editor, coord);
 const styleTool = stylePanel(editor, $("styleTools"));
+const formats = formatTools(editor, () => keys.recording() ? "Turn off keyframe recording before copying or applying formatting." :
+    inline ? "Finish the current text edit before changing formatting." : undefined, formatButtons);
+function formatButtons() {
+    for (const [id, reason] of [["copyFormat", formats.copyReason()], ["applyFormat", formats.applyReason()], ["resetFormat", formats.resetReason()]]) {
+        button(id).disabled = !!reason;
+        button(id).title = reason ?? (id === "copyFormat" ? "Copy formatting from one object" : id === "applyFormat" ? "Apply selected formatting categories" : "Reset selected style overrides to inherited values");
+    }
+}
 const layers = layersPanel(editor, $("layers"), { search: input("layerSearch"), isolate: button("layerIsolate"), note: $("layerNote") }, setSelection);
 const copies = clipboard(editor);
-const slides = slideList(editor, $("slideList"), copies);
+const sections = sectionTools(editor, () => keys.recording() ? "Turn off keyframe recording before editing sections." : undefined);
+const slides = slideList(editor, $("slideList"), copies, sections.show);
 const audio = sounds(editor);
 const shares = sharing(editor, () => agents.beforeSharing());
 const effects = motion(editor, { soundFor: audio.forEffect, editPath: (id) => { resetSelection([id]); paintSelection(); void editPath(); } });
@@ -586,6 +615,7 @@ const paths = motionPath(editor, {
         $("pathSection").hidden = !open;
         if (!open)
             return;
+        workspace.clearFilter();
         right.setOpen(true);
         $("pathSection").open = true;
         $("pathSection").scrollIntoView({ block: "start" });
@@ -605,7 +635,7 @@ async function editPath() {
     await paths.open();
 }
 const canvas = stage(editor, {
-    copies,
+    commands: { execute: id => commands.execute(id), reason: id => commands.reason(id) },
     settle: () => effects.stop(),
     editText,
     addEffectTo: () => reveal("animations", "effect"),
@@ -615,7 +645,6 @@ const canvas = stage(editor, {
     editPath: () => void editPath(),
     addGuide: guides.add,
     grabLine: (e) => guides.grab(e),
-    grouping: { can: () => canGroup(chosen()), canUndo: () => canUngroup(chosen()), group: () => void group(), ungroup: () => void ungroup() },
 });
 const agentPanels = new Map();
 let agents;
@@ -640,6 +669,7 @@ function mount(next, view) {
             show: () => {
                 if (model?.generation !== id)
                     return;
+                workspace.clearFilter();
                 right.setOpen(true);
                 $("assistantSection").open = true;
                 $("assistantSection").scrollIntoView({ block: "start" });
@@ -702,6 +732,7 @@ $("deckTabs").addEventListener("click", () => homePage.hide(), true); // choosin
 $("fileOpen").addEventListener("change", () => homePage.hide());
 /** Open the format panel at a section and put the cursor in one of its fields. */
 function reveal(section, id) {
+    workspace.clearFilter();
     right.setOpen(true);
     $(section).open = true;
     $(id).focus();
@@ -709,7 +740,89 @@ function reveal(section, id) {
         input(id).select();
 }
 /* ------------------------------------------------------------------ wiring */
-const on = (id, run) => { $(id).onclick = () => void run(); };
+const commandInfo = {
+    slideSorter: { label: "Slide sorter", category: "View", aliases: "overview thumbnails navigation" },
+    manageSections: { label: "Manage sections", category: "Slides", aliases: "group chapters organize presentation" },
+    addSlide: { label: "Add slide", category: "Slides", aliases: "new page" },
+    duplicateSlide: { label: "Duplicate slide", category: "Slides" },
+    removeSlide: { label: "Delete slide", category: "Slides", description: "Confirm deletion and possible link removal" },
+    insertText: { label: "Insert text box", category: "Insert", aliases: "type write" },
+    insertShape: { label: "Insert shape", category: "Insert" },
+    insertImage: { label: "Insert image", category: "Insert", aliases: "picture photo" },
+    insertModel: { label: "Insert 3D model", category: "Insert", aliases: "sgeo mesh" },
+    insertChart: { label: "Insert chart", category: "Data", aliases: "graph visualization" },
+    editChart: { label: "Edit selected chart", category: "Data" },
+    insertTable: { label: "Insert table", category: "Data", aliases: "grid" },
+    editTable: { label: "Edit selected table", category: "Data" },
+    insertDiagram: { label: "Insert diagram", category: "Data", aliases: "flow process" },
+    editDiagram: { label: "Edit selected diagram", category: "Data" },
+    slideChecks: { label: "Check slide structure", category: "Review" },
+    privacyCheck: { label: "Review privacy", category: "Review" },
+    findText: { label: "Find and replace text", category: "Editing", shortcut: "Ctrl+H" },
+    copyObjects: { label: "Copy objects", category: "Editing", shortcut: "Ctrl+C" },
+    copyFormat: { label: "Copy formatting", category: "Editing", aliases: "format painter attributes style" },
+    applyFormat: { label: "Apply formatting", category: "Editing", aliases: "format painter paste attributes style" },
+    resetFormat: { label: "Reset formatting to inherited", category: "Editing", aliases: "clear overrides style theme" },
+    paste: { label: "Paste", category: "Editing", shortcut: "Ctrl+V" },
+    deleteObject: { label: "Delete selected objects", category: "Editing", shortcut: "Delete" },
+    undo: { label: "Undo", category: "Editing", shortcut: "Ctrl+Z" },
+    redo: { label: "Redo", category: "Editing", shortcut: "Ctrl+Y / Ctrl+Shift+Z" },
+    saveDeck: { label: "Save native presentation", category: "File", shortcut: "Ctrl+S" },
+    share: { label: "Share or export", category: "File" },
+    present: { label: "Present from start", category: "Present", shortcut: "F5" },
+    presentHere: { label: "Present from current slide", category: "Present", shortcut: "Shift+F5" },
+    presentWindow: { label: "Present in window", category: "Present" },
+    zoomFit: { label: "Fit slide to window", category: "View", aliases: "zoom reset" },
+};
+const commands = commandRegistry(() => !model ? "No presentation is open." : undefined, message);
+const mutating = new Set(["addSlide", "duplicateSlide", "removeSlide", "manageSections", "insertText", "insertShape", "insertImage", "insertModel", "insertChart", "insertTable", "insertDiagram", "editChart", "editTable", "editDiagram", "paste", "deleteObject", "groupMenu", "arrange", "arrangeMenu", "undo", "redo", "applyFormat", "resetFormat", "cropImage", "motionPath", "modelOptions", "interactionEdit"]);
+const on = (id, run, unavailable) => commands.register(id, run, button(id), commandInfo[id], () => model.read_only && mutating.has(id) ? "This presentation is read-only." : unavailable?.());
+function commandSearch() {
+    if (!model || homePage.visible()) {
+        message("Open a presentation in the editor to search its commands and content.");
+        return;
+    }
+    if (pending) {
+        const origin = model.generation;
+        void chain.then(() => { if (model.generation === origin && !homePage.visible() && !document.querySelector("dialog[open]"))
+            commandSearch(); });
+        return;
+    }
+    const generation = model.generation, slide = model.slide.id, revision = model.revision;
+    const current = () => model.generation === generation && model.slide.id === slide && model.revision === revision && !homePage.visible() && pending === 0;
+    commands.palette([
+        ...model.slides.map((s, i) => ({
+            label: slideLabel(s, i), category: "Slide titles", description: "Jump to slide",
+            run: () => switchTo(s.id),
+            reason: () => model.slides.some(item => item.id === s.id) ? undefined : "Slide no longer exists.",
+        })),
+        ...model.slide.elements.map(o => ({
+            label: o.name || o.kind, category: "Current slide objects", description: o.kind + (o.locked ? " · Locked" : ""),
+            run: () => { setSelection([o.id]); surface.focus(); },
+            reason: () => {
+                const item = model.slide.elements.find(x => x.id === o.id);
+                return !item ? "Object no longer exists." : item.edit_hidden || item.visible === false ? "Reveal this object in Layers first." : undefined;
+            },
+        })),
+    ], current);
+}
+commands.register("findOnly", () => finder.show(false), undefined, { label: "Find text", category: "Editing", shortcut: "Ctrl+F" });
+commands.register("saveAs", () => tabs.save(true), undefined, { label: "Save as", category: "File", shortcut: "Ctrl+Shift+S" });
+commands.register("resetWorkspace", () => { workspace.reset(); message("Workspace defaults restored."); }, undefined, { label: "Reset workspace layout", category: "View", aliases: "restore panels resize inspector" });
+commands.register("groupObjects", group, undefined, { label: "Group objects", category: "Editing", shortcut: "Ctrl+G" }, () => editableSelection() && canGroup(chosen()) ? undefined : "Select compatible, unlocked objects.");
+commands.register("ungroupObjects", ungroup, undefined, { label: "Ungroup objects", category: "Editing", shortcut: "Ctrl+Shift+G" }, () => editableSelection() && canUngroup(chosen()) ? undefined : "Select an unlocked group.");
+commands.register("cutObjects", () => copies.copyObjects(true), undefined, { label: "Cut selected objects", category: "Editing", shortcut: "Ctrl+X" }, () => editableSelection() ? undefined : "Select unlocked objects.");
+commands.register("duplicateObjects", () => copies.duplicateObjects(), undefined, { label: "Duplicate selected objects", category: "Editing", shortcut: "Ctrl+D" }, () => model.read_only ? "This presentation is read-only." : selection.size ? undefined : "Select objects first.");
+commands.register("selectAll", () => setSelection(model.slide.elements.filter(o => !o.edit_hidden && o.visible !== false).map(o => o.id)), undefined, { label: "Select all visible objects", category: "Editing", shortcut: "Ctrl+A" });
+commands.register("bringFront", () => arrange({ mode: "front" }), undefined, { label: "Bring to front", category: "Editing" }, () => editableSelection() ? undefined : "Select unlocked visible objects.");
+commands.register("sendBack", () => arrange({ mode: "back" }), undefined, { label: "Send to back", category: "Editing" }, () => editableSelection() ? undefined : "Select unlocked visible objects.");
+commands.register("editSelectedText", editText, undefined, { label: "Edit selected text", category: "Editing", shortcut: "F2" }, () => editableSelection() && selection.size === 1 && ["text", "shape"].includes(chosen()[0]?.kind ?? "") ? undefined : "Select one editable text box or shape.");
+commands.register("reviewSelection", () => {
+    select("reviewScope").value = "selection";
+    document.querySelector('[aria-controls="tabAssistant"]')?.click();
+    return agents.slides();
+}, undefined, { label: "Check selected objects", category: "Review", aliases: "validate selected objects accessibility" }, () => selection.size ? undefined : "Select objects to review.");
+on("commandSearch", commandSearch);
 on("fromDocument", () => agents.fromDocument());
 const smartTools = smart(editor, () => select("reviewScope"));
 on("smartLayout", smartTools.layout);
@@ -728,9 +841,11 @@ on("agentStatus", () => agents.status());
 on("proofread", () => agents.proofread());
 on("privacyCheck", () => agents.privacy());
 on("agentChanges", () => agents.history());
+on("slideSorter", slides.sorter);
+on("manageSections", sections.show, sections.available);
 on("addSlide", () => addSlide(false));
 on("duplicateSlide", () => addSlide(true));
-on("removeSlide", () => edit([{ op: "remove_slide", slide_id: model.slide.id }], {}, []));
+on("removeSlide", () => slides.remove(model.slide));
 on("moveMenu", () => {
     const at = model.slides.findIndex((s) => s.id === model.slide.id);
     openMenu($("moveMenu"), [
@@ -739,22 +854,31 @@ on("moveMenu", () => {
     ], { label: "Move slide" });
 });
 on("copyObjects", () => copies.copyObjects());
+on("copyFormat", formats.copy, formats.copyReason);
+on("applyFormat", formats.apply, formats.applyReason);
+on("resetFormat", formats.reset, formats.resetReason);
 on("paste", () => copies.paste());
 on("insertText", () => addObject("text"));
 on("findText", () => finder.show(true));
 on("insertShape", () => void shapesTool.show());
 on("insertImage", insertImage);
+on("insertChart", () => dataTools.chartDialog());
+on("editChart", dataTools.editChart);
+on("insertTable", dataTools.insertTable);
+on("editTable", () => dataTools.tableDialog());
+on("insertDiagram", () => dataTools.diagramDialog());
+on("editDiagram", dataTools.editDiagram);
 on("insertModel", insertModel);
 on("modelOptions", modelOptions);
 on("arrange", () => arrange({ axis: select("axis").value, mode: select("alignment").value }));
 on("arrangeMenu", () => openMenu($("arrangeMenu"), [
-    { label: "Bring to front", icon: "chevron-up", run: () => void arrange({ mode: "front" }) },
-    { label: "Send to back", icon: "chevron-down", run: () => void arrange({ mode: "back" }) },
+    { label: "Bring to front", icon: "chevron-up", run: () => void commands.execute("bringFront") },
+    { label: "Send to back", icon: "chevron-down", run: () => void commands.execute("sendBack") },
 ], { label: "Order" }));
 on("deleteObject", removeObjects);
 on("groupMenu", () => openMenu($("groupMenu"), [
-    { label: "Group", icon: "grid", title: "Ctrl+G", disabled: !canGroup(chosen()), run: () => void group() },
-    { label: "Ungroup", icon: "layout", title: "Ctrl+Shift+G", disabled: !canUngroup(chosen()), run: () => void ungroup() },
+    { label: "Group", icon: "grid", title: "Ctrl+G", disabled: !canGroup(chosen()), run: () => commands.execute("groupObjects") },
+    { label: "Ungroup", icon: "layout", title: "Ctrl+Shift+G", disabled: !canUngroup(chosen()), run: () => commands.execute("ungroupObjects") },
 ], { label: "Group" }));
 on("undo", () => history("undo"));
 on("redo", () => history("redo"));
@@ -784,6 +908,8 @@ on("menu", () => openMenu($("menu"), [
     { label: "Present from the start", icon: "play", run: () => void present(false) },
     "separator",
     { label: "Settings", icon: "settings", run: settings },
+    { label: "Reset workspace layout", icon: "layout", run: () => commands.execute("resetWorkspace") },
+    { label: "Command palette", icon: "search", run: commandSearch },
     { label: "Keyboard shortcuts", icon: "info", run: shortcuts },
 ], { label: "Main menu" }));
 input("fileOpen").onchange = () => {
@@ -834,59 +960,62 @@ window.addEventListener("beforeunload", (e) => {
 });
 /* ------------------------------------------------------------------ keyboard */
 window.addEventListener("keydown", (e) => {
-    if (!model)
+    if (!model || e.defaultPrevented || e.isComposing || e.keyCode === 229)
         return;
     const mod = e.ctrlKey || e.metaKey, key = e.key.toLowerCase(), target = e.target;
     if (target.closest("dialog, .menu"))
         return;
     if (mod && key === "s") {
         e.preventDefault();
-        void tabs.save(e.shiftKey);
+        commands.execute(e.shiftKey ? "saveAs" : "saveDeck");
         return;
     }
     if (homePage.visible())
         return; // Home is a view of the workspace: the editor's shortcuts wait behind it
     if (mod && (key === "f" || key === "h")) {
         e.preventDefault();
-        void finder.show(key === "h");
+        commands.execute(key === "h" ? "findText" : "findOnly");
         return;
     }
     if (e.key === "F5") {
         e.preventDefault();
-        void present(e.shiftKey);
+        commands.execute(e.shiftKey ? "presentHere" : "present");
         return;
     }
-    if (target.closest("input, textarea, select"))
+    if (target.closest("input, textarea, select, [contenteditable]:not([contenteditable=false])"))
         return;
+    if (mod && key === "k") {
+        e.preventDefault();
+        if (!e.repeat)
+            commandSearch();
+        return;
+    }
     if (mod && key === "g") {
         e.preventDefault();
-        void (e.shiftKey ? ungroup() : group());
+        commands.execute(e.shiftKey ? "ungroupObjects" : "groupObjects");
         return;
     }
     if (mod && (key === "z" || key === "y")) {
         e.preventDefault();
-        void history(key === "y" || e.shiftKey ? "redo" : "undo");
+        commands.execute(key === "y" || e.shiftKey ? "redo" : "undo");
         return;
     }
     const onSlide = target === surface || target === document.body;
     if (onSlide && e.key === "F2") {
         e.preventDefault();
-        editText();
+        commands.execute("editSelectedText");
         return;
     }
     if (onSlide && e.key === "Enter" && !mod && selection.size === 1 && ["text", "shape"].includes(chosen()[0]?.kind ?? "")) {
         e.preventDefault();
-        editText();
+        commands.execute("editSelectedText");
         return;
     }
     if (mod && onSlide) {
-        const run = {
-            c: () => copies.copyObjects(), x: () => (chosen().some((o) => o.locked) ? undefined : copies.copyObjects(true)),
-            v: () => copies.paste(), d: () => copies.duplicateObjects(), a: () => setSelection(model.slide.object_ids),
-        }[key];
-        if (run) {
+        const id = { c: "copyObjects", x: "cutObjects", v: "paste", d: "duplicateObjects", a: "selectAll" }[key];
+        if (id) {
             e.preventDefault();
-            void run();
+            commands.execute(id);
         }
         return;
     }
@@ -894,7 +1023,7 @@ window.addEventListener("keydown", (e) => {
         return;
     if (key === "delete" || key === "backspace") {
         e.preventDefault();
-        void removeObjects();
+        commands.execute("deleteObject");
         return;
     }
     const dir = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
@@ -906,11 +1035,8 @@ window.addEventListener("keydown", (e) => {
 });
 /* ------------------------------------------------------------------ start */
 const left = sidePanel($("slidesPanel")), right = sidePanel($("formatPanel"));
-const narrow = matchMedia("(max-width: 850px)");
-const fitPanels = () => { left.setOpen(!narrow.matches); right.setOpen(!narrow.matches); };
-narrow.addEventListener("change", fitPanels);
-if (narrow.matches)
-    fitPanels();
+const workspace = workspaceTools({ left: { element: $("slidesPanel"), setOpen: left.setOpen },
+    right: { element: $("formatPanel"), setOpen: right.setOpen } }, input("inspectorSearch"));
 ribbonTabs(document.querySelector(".ribbon-tabs"));
 $("themeSlot").replaceWith(theme.el);
 async function start() {

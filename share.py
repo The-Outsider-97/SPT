@@ -39,6 +39,9 @@ FORMATS = {
             "Morph transitions use Fade. Object morphs retain the authored objects only.",
             "SPT visit-history returns (ordinary supported slide links are preserved).",
             "Conditional actions and session variables; bound objects retain authored fallback text and visibility.",
+            "Automatic events.",
+            "Web links inside text: the words are kept, the link is not.",
+            "Blend modes: the object is drawn normally.",
         ],
     ),
     "web": (
@@ -126,7 +129,7 @@ def build(document, format_id, *, options, pictures=(), client_dir=None, slides=
                 archive.writestr(f"{name[:-len(ending)]} {number:02d}.png", picture)
         return out.getvalue(), "application/zip", name[: -len(ending)] + ".zip"
     if format_id == "pptx":
-        raw, _ = document.to_pptx() if options.get("notes", True) else _without_notes(document).to_pptx()
+        raw, _ = document.to_pptx() if options.get("notes") else _without_notes(document).to_pptx()   # private notes leave only when asked for
         return raw, PPTX_TYPE, name
     if format_id == "web":
         return _web_page(document, Path(client_dir)), "text/html; charset=utf-8", name

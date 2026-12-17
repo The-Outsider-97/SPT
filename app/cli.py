@@ -13,6 +13,7 @@ from src.utils.spt import FORMAT_VERSION, SPTDocument
 
 from .. import design_review
 from ..assistant import SPECS, make_hub, writer_present
+from .compat import check_pair
 from .runtime import make_server
 from .settings import DEFAULT_PORT, ROOT, TITLE
 
@@ -27,6 +28,7 @@ def findings(client_dir, slai_root):
         startup.check_dependency(JSONSCHEMA, TITLE, required=True),
         startup.check_dependency(PILLOW, TITLE, required=False),
         startup.check_slai(root, TITLE, required=True),
+        *check_pair(),
         startup.check_client(ROOT, client_dir),
     ]
 

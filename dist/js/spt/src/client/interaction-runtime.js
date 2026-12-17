@@ -154,27 +154,35 @@ export function bindScene(scene, values) {
     });
     return { ...scene, commands };
 }
-
+/** Identical bounded staged event semantics to native spt_interactions.dispatch. */
 export function dispatch(actions, records, values, feedback, bindings, event, before) {
-  if (!["slide_enter", "slide_leave", "cue_complete", "variable_change"].includes(event) || actions.length > 32) throw Error("Invalid automatic event batch.");
-  let staged = Object.assign(Object.create(null), values);
-  const changed = new Set(Object.keys(staged).filter(key => before && before[key] !== staged[key]));
-  const fired = new Set();
-  function apply(index, action) {
-    const previous = staged;
-    const result = plan(action, records, staged, feedback, bindings, false, false);
-    if (result.terminal) throw Error("Automatic events cannot navigate, return or advance cues.");
-    staged = result.values; feedback = result.feedback;
-    for (const key of Object.keys(staged)) if (previous[key] !== staged[key]) changed.add(key);
-    fired.add(index);
-  }
-  if (event !== "variable_change") actions.forEach((action, index) => {
-    if (action.trigger === event) apply(index, action);
-  });
-  for (;;) {
-    const index = actions.findIndex((a, i) => !fired.has(i) && a.trigger === "variable_change" && changed.has(a.watch));
-    if (index < 0) break;
-    apply(index, actions[index]);
-  }
-  return { values: staged, feedback };
+    if (!["slide_enter", "slide_leave", "cue_complete", "variable_change"].includes(event) || actions.length > 32)
+        throw Error("Invalid automatic event batch.");
+    let staged = Object.assign(Object.create(null), values);
+    const changed = new Set(Object.keys(staged).filter(key => before && before[key] !== staged[key]));
+    const fired = new Set();
+    function apply(index, action) {
+        const previous = staged;
+        const result = plan(action, records, staged, feedback, bindings, false, false);
+        if (result.terminal)
+            throw Error("Automatic events cannot navigate, return or advance cues.");
+        staged = result.values;
+        feedback = result.feedback;
+        for (const key of Object.keys(staged))
+            if (previous[key] !== staged[key])
+                changed.add(key);
+        fired.add(index);
+    }
+    if (event !== "variable_change")
+        actions.forEach((action, index) => {
+            if (action.trigger === event)
+                apply(index, action);
+        });
+    for (;;) {
+        const index = actions.findIndex((a, i) => !fired.has(i) && a.trigger === "variable_change" && changed.has(a.watch ?? ""));
+        if (index < 0)
+            break;
+        apply(index, actions[index]);
+    }
+    return { values: staged, feedback };
 }

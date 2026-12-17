@@ -31,6 +31,7 @@ DRAFT_KINDS = ("text", "fields", "gesture", "keyframe")
 DRAFT_BYTES, DRAFT_PER_SESSION, DRAFT_TOTAL, DRAFT_CLOSED_KEPT = 256 * 1024, 24, 200, 40
 DRAFT_STATES = ("pending", "committed", "canceled", "superseded")
 RECENTS_KEPT = 30
+SNAPSHOT_BUDGET = 1024 * 1024 * 1024   # bytes of recovery copies kept in the catalog
 
 
 def label(value):
@@ -49,7 +50,30 @@ class Workspace:
         self.path = root / "studio.sqlite"
         self.path.touch(mode=0o600, exist_ok=True)
         self.protected = set()
+        self.damaged = None
+        self.budget = SNAPSHOT_BUDGET
         self.prefs = Prefs(root / "autosave.json", SETTINGS)
+        try:
+            self._create()
+        except sqlite3.DatabaseError:
+            # A catalog that cannot be read must not stop SPT from starting, and it must not be thrown away: it is set aside next to
+            # where it was, so what is still readable in it can be recovered by hand, and a new one is made.
+            stamp = time.strftime("%Y%m%d-%H%M%S")
+            aside = self.path.with_name(f"studio.sqlite.damaged-{stamp}")
+            for n in range(1, 100):
+                if not aside.exists():
+                    break
+                aside = self.path.with_name(f"studio.sqlite.damaged-{stamp}-{n}")
+            for suffix in ("-wal", "-shm", "-journal"):
+                side = Path(str(self.path) + suffix)
+                if side.exists():
+                    os.replace(side, Path(str(aside) + suffix))
+            os.replace(self.path, aside)
+            self.path.touch(mode=0o600, exist_ok=True)
+            self.damaged = aside
+            self._create()
+
+    def _create(self):
         with self.db() as db:
             db.executescript("""
                 CREATE TABLE IF NOT EXISTS workspace(
@@ -395,7 +419,26 @@ class Workspace:
             ids = [row[0] for row in db.execute("SELECT session FROM snapshots GROUP BY session ORDER BY max(saved) DESC")
                    if row[0] not in self.protected]
             db.executemany("DELETE FROM snapshots WHERE session=?", [(sid,) for sid in ids[10:]])
+            self._trim_to_budget(db)
         return now
+
+    def _trim_to_budget(self, db):
+        """Keep the recovery copies within ``SNAPSHOT_BUDGET`` bytes. The oldest go first, closed histories before open tabs, and the newest
+        copy of every session stays whatever it costs, so the budget never takes away the one thing recovery exists for."""
+        total = db.execute("SELECT coalesce(sum(length(source)),0) FROM snapshots").fetchone()[0]
+        if total <= self.budget:
+            return
+        rows = db.execute("""SELECT rowid, session, length(source) AS size,
+                                    revision = (SELECT max(revision) FROM snapshots n WHERE n.session = snapshots.session) AS newest
+                             FROM snapshots ORDER BY saved ASC, revision ASC""").fetchall()
+        for pass_ in (0, 1):                                              # first closed histories, then open tabs
+            for row in rows:
+                if total <= self.budget:
+                    return
+                if row["newest"] or (pass_ == 0) == (row["session"] in self.protected):
+                    continue
+                db.execute("DELETE FROM snapshots WHERE rowid=?", (row["rowid"],))
+                total -= row["size"]
 
     def recover(self, session, manual=False, revision=None, *, with_time=False):
         with self.db() as db:
@@ -693,6 +736,8 @@ class Sessions:
         self.active = None
         self.recent = []
         self.warnings = []
+        if getattr(store, "damaged", None):
+            self.warnings.append(f"The recovery catalog could not be read, so a new one was started. The old one was kept as {store.damaged.name}.")
         self.settings = {**DEFAULTS, **store.prefs.snapshot()}
 
     def resolve(self, sid=None):

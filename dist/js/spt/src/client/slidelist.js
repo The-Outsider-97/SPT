@@ -1,8 +1,8 @@
-import { h, openMenu, promptDialog } from "./kit.js";
+import { confirmDialog, h, openDialog, openMenu, promptDialog } from "./kit.js";
 import { display } from "./scene.js";
 import { roleName } from "./templates.js";
 const MIME = "application/x-spt-slide";
-export function slideList(editor, list, copies) {
+export function slideList(editor, list, copies, manageSections) {
     const previews = new Map();
     let previewRevision = "";
     let observer;
@@ -14,6 +14,7 @@ export function slideList(editor, list, copies) {
     /** Slides picked with Ctrl/Cmd or Shift click, for actions on several slides (a layout, a template). */
     const picked = new Set();
     let anchor = "";
+    let pickedGeneration = "";
     const picks = () => {
         const ids = editor.model.slides.map((s) => s.id).filter((id) => picked.has(id));
         return ids.length > 1 ? ids : [editor.model.slide.id];
@@ -44,7 +45,7 @@ export function slideList(editor, list, copies) {
     }
     async function load() {
         while (loading < 2 && queue.length) {
-            const {node, revision} = queue.shift();
+            const { node, revision } = queue.shift();
             const id = node.dataset["slide"];
             if (!node.isConnected || revision !== signature())
                 continue;
@@ -77,7 +78,7 @@ export function slideList(editor, list, copies) {
         else if (lazy && observer)
             observer.observe(node);
         else {
-            queue.push({node, revision: signature()});
+            queue.push({ node, revision: signature() });
             void load();
         }
     }
@@ -98,7 +99,20 @@ export function slideList(editor, list, copies) {
         const other = editor.model.slides[position(id) + delta];
         return other ? move(id, other.id, delta > 0) : Promise.resolve();
     }
-    const remove = (slide) => editor.edit([{ op: "remove_slide", slide_id: slide.id, unlink: true }]);
+    async function remove(slide) {
+        if (editor.model.slides.length <= 1)
+            return;
+        const generation = editor.model.generation, revision = editor.model.revision;
+        const confirmed = await confirmDialog({ title: "Delete slide?", message: "Delete “" + slide.title + "”?",
+            detail: "Links to this slide may be removed. You can undo the deletion.", confirmLabel: "Delete slide", danger: true });
+        if (!confirmed)
+            return;
+        if (editor.model.generation !== generation || editor.model.revision !== revision || !slideOf(slide.id) || editor.model.slides.length <= 1) {
+            editor.message("The presentation changed. Review the slide and try again.", true);
+            return;
+        }
+        await editor.edit([{ op: "remove_slide", slide_id: slide.id, unlink: true }]);
+    }
     const hide = (slide) => editor.edit([{ op: "update_slide", slide_id: slide.id, updates: { hidden: !slide.hidden } }]);
     const duplicate = (slide) => editor.edit([{ op: "duplicate_slide", slide_id: slide.id, index: position(slide.id) + 1 }], { select_added_slide: true }, []);
     async function rename(slide) {
@@ -182,7 +196,7 @@ export function slideList(editor, list, copies) {
     list.addEventListener("keydown", (event) => {
         const li = event.target.closest("li[data-slide]");
         const slide = li && slideOf(li.dataset["slide"]);
-        if (!slide)
+        if (!slide || event.defaultPrevented || event.isComposing || event.keyCode === 229)
             return;
         const mod = event.ctrlKey || event.metaKey, key = event.key.toLowerCase();
         let run = null;
@@ -225,26 +239,36 @@ export function slideList(editor, list, copies) {
     function render(label) {
         observer?.disconnect();
         queue = [];
+        if (pickedGeneration !== editor.model.generation) {
+            picked.clear();
+            anchor = "";
+            pickedGeneration = editor.model.generation;
+        }
         for (const id of [...picked])
             if (position(id) < 0)
                 picked.delete(id);
+        if (anchor && position(anchor) < 0)
+            anchor = "";
         if (previewRevision !== signature()) {
             previews.clear();
             previewRevision = signature();
         }
         const observedRevision = signature();
         const observed = new IntersectionObserver((entries) => {
-          if (observedRevision !== signature() || observer !== observed) return;
+            if (observedRevision !== signature() || observer !== observed)
+                return;
             for (const entry of entries)
                 if (entry.isIntersecting) {
                     observed.unobserve(entry.target);
-                    queue.push({node: entry.target, revision: observedRevision});
+                    queue.push({ node: entry.target, revision: observedRevision });
                 }
             void load();
         });
         observer = observed;
         const selected = editor.model.slide.id;
+        const previousCurrent = list.querySelector('[aria-current="true"]')?.closest("li[data-slide]")?.dataset["slide"];
         const hadFocus = list.contains(document.activeElement);
+        const focusedId = hadFocus ? document.activeElement.closest("li[data-slide]")?.dataset["slide"] : undefined;
         list.replaceChildren(...editor.model.slides.map((slide, i) => {
             const thumb = document.createElementNS("http://www.w3.org/2000/svg", "svg");
             thumb.setAttribute("aria-hidden", "true");
@@ -267,8 +291,85 @@ export function slideList(editor, list, copies) {
         }));
         const current = list.querySelector('[aria-current="true"]');
         current?.scrollIntoView({ block: "nearest" });
-        if (hadFocus)
-            current?.focus({ preventScroll: true });
+        if (hadFocus) {
+            const restored = focusedId && previousCurrent === selected ? list.querySelector(`li[data-slide="${CSS.escape(focusedId)}"] button`) : null;
+            (restored ?? current)?.focus({ preventScroll: true });
+        }
     }
-    return { render, shift, picks, preview };
+    /** Bounded thumbnail overview. Navigation and reordering reuse the native slide list operations. */
+    function sorter() {
+        const generation = editor.model.generation, pageSize = 24;
+        let page = 0, busy = false;
+        const search = h("input", { type: "search", placeholder: "Find a slide title", attrs: { "aria-label": "Find a slide title" } });
+        const visibility = h("select", { attrs: { "aria-label": "Slide visibility" } }, new Option("All slides", "all"), new Option("Visible slides", "visible"), new Option("Hidden slides", "hidden"));
+        const section = h("select", { attrs: { "aria-label": "Filter by section" }, hidden: !Array.isArray(editor.model.sections) }, new Option("All sections", ""), new Option("Unassigned", "@none"), ...(editor.model.sections ?? []).map(s => new Option(s.name, s.id)));
+        const status = h("p", { class: "muted", attrs: { role: "status" } });
+        const grid = h("div", { class: "slide-sorter-grid", attrs: { role: "group", "aria-label": "Slide thumbnails" } });
+        const previous = h("button", { class: "btn", type: "button", text: "Previous page" });
+        const next = h("button", { class: "btn", type: "button", text: "Next page" });
+        const handle = openDialog({ title: "Slide sorter", size: "wide", cancelLabel: "Close", focus: () => search,
+            body: h("div", { class: "slide-sorter" }, h("div", { class: "row" }, search, visibility, section, h("button", { class: "btn small", type: "button", text: "Manage sections", disabled: !Array.isArray(editor.model.sections), on: { click: () => { handle.close(); manageSections(); } } })), h("p", { class: "muted", text: "Open a slide or move it within the full deck order. Each move can be undone." }), status, grid, h("div", { class: "row" }, previous, next)) });
+        const active = () => handle.el.isConnected && editor.model.generation === generation;
+        const filtered = () => editor.model.slides.filter(slide => {
+            const member = (editor.model.sections ?? []).find(s => s.slide_ids.includes(slide.id));
+            return (slide.title + " " + (member?.name ?? "")).toLowerCase().includes(search.value.trim().toLowerCase()) &&
+                (visibility.value === "all" || slide.hidden === (visibility.value === "hidden")) &&
+                (!section.value || (section.value === "@none" ? !member : member?.id === section.value));
+        });
+        async function reorder(id, delta) {
+            if (!active() || busy)
+                return;
+            busy = true;
+            for (const control of handle.el.querySelectorAll(".slide-sorter button, .slide-sorter input, .slide-sorter select"))
+                control.disabled = true;
+            try {
+                await shift(id, delta);
+            }
+            finally {
+                busy = false;
+                search.disabled = visibility.disabled = section.disabled = false;
+                if (active()) {
+                    const index = filtered().findIndex(s => s.id === id);
+                    if (index >= 0)
+                        page = Math.floor(index / pageSize);
+                    paint();
+                    grid.querySelector('button[data-open-slide="' + CSS.escape(id) + '"]')?.focus();
+                }
+            }
+        }
+        function paint() {
+            if (!active())
+                return;
+            const slides = filtered(), pages = Math.max(1, Math.ceil(slides.length / pageSize));
+            page = Math.min(Math.max(0, page), pages - 1);
+            previous.disabled = page === 0;
+            next.disabled = page >= pages - 1;
+            status.textContent = slides.length + " matching slides · Page " + (page + 1) + " of " + pages;
+            const visible = slides.slice(page * pageSize, (page + 1) * pageSize);
+            const thumbs = [];
+            grid.replaceChildren(...visible.map(slide => {
+                const at = position(slide.id);
+                const title = (at + 1) + " · " + slide.title + (slide.hidden ? " (hidden)" : "");
+                const thumb = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+                thumb.setAttribute("aria-hidden", "true");
+                thumbs.push({ node: thumb, id: slide.id });
+                const open = h("button", { class: "btn sorter-open", type: "button",
+                    attrs: { "aria-current": slide.id === editor.model.slide.id ? "true" : null, "data-open-slide": slide.id },
+                    on: { click: () => { if (!active() || busy || !slideOf(slide.id))
+                            return; handle.close(); void editor.switchTo(slide.id); } } }, thumb, h("span", { text: title }));
+                const moveButton = (delta) => h("button", { type: "button", class: "btn small", text: delta < 0 ? "Move up" : "Move down",
+                    disabled: delta < 0 ? at <= 0 : at >= editor.model.slides.length - 1,
+                    attrs: { "aria-label": (delta < 0 ? "Move up: " : "Move down: ") + title },
+                    on: { click: () => void reorder(slide.id, delta) } });
+                return h("div", { class: "sorter-card" }, open, h("div", { class: "row" }, moveButton(-1), moveButton(1)));
+            }));
+            for (const { node, id } of thumbs)
+                preview(node, id);
+        }
+        search.oninput = visibility.onchange = section.onchange = () => { page = 0; paint(); };
+        previous.onclick = () => { page--; paint(); };
+        next.onclick = () => { page++; paint(); };
+        paint();
+    }
+    return { render, shift, picks, preview, remove, sorter };
 }

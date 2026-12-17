@@ -252,7 +252,8 @@ function textContent(c) {
 function content(c, model) {
     const { width, height } = c.bounds;
     const { payload, style } = c;
-  if (c.kind === "sgeo" && payload.view?.dynamic3d && /^sha256-[a-f0-9]{64}$/.test(payload.asset_id)) return foreignBox(width, height, mountModel(c.id, assetSource(payload.asset_id).replace("/images/", "/models/"), payload.view.dynamic3d, width, height, c.accessibility.alt_text || c.name || "3D model", Boolean(c.superimposed), model));
+    if (c.kind === "sgeo" && payload.view?.dynamic3d && /^sha256-[a-f0-9]{64}$/.test(payload.asset_id))
+        return foreignBox(width, height, mountModel(c.id, assetSource(payload.asset_id).replace("/images/", "/models/"), payload.view.dynamic3d, width, height, c.accessibility.alt_text || c.name || "3D model", Boolean(c.superimposed), model));
     if (c.morph?.d) {
         const path = s("path", { attrs: { d: c.morph.d, "fill-rule": "evenodd", "data-morph": c.morph.mode,
                 fill: color(style.fill, "none"), stroke: color(style.stroke, "none"), "stroke-width": style.stroke_width ?? 1 } });
@@ -389,109 +390,141 @@ export function resizeNode(node, command, bounds) {
  * activating another object or advancing the slide. Keyboard activation is
  * independent of pointer gestures. */
 export function guardShowPointer(root) {
-  const doc = root.ownerDocument;
-  const listeners = new AbortController();
-  const capture = {capture: true, signal: listeners.signal};
-  const object = (target) => {
-    const node=target instanceof Element?target.closest(".show-link[data-object],.show-layer[data-object],.show-model[data-object]"):null;
-    return node && root.contains(node)?node:null;
-  };
-  const id = (target)=>object(target)?.getAttribute("data-object")??null;
-  const misses = (target,x,y)=>{
-    const model=object(target);
-    if(!model?.classList.contains("show-model"))return false;
-    const canvas=model.querySelector("canvas[data-model-viewport]");
-    return !!canvas&&!modelViewportHit(canvas,x,y);
-  };
-  const route = (target,x,y)=>{
-    if(!misses(target,x,y))return target instanceof Element&&root.contains(target)?target:root;
-    for(const element of doc.elementsFromPoint(x,y)){
-      if(root.contains(element)&&!misses(element,x,y))return element;
-    }
-    return root;
-  };
-  let press=null;
-  const moved=(e)=>{
-    if(press&&e.pointerId===press.pointer&&Math.hypot(e.clientX-press.x,e.clientY-press.y)>8)press.canceled=true;
-  };
-  doc.addEventListener("pointerdown",e=>{
-    if(!e.isPrimary){if(press&&!press.released)press.canceled=true;return;}
-    if(e.button!==0||!(e.target instanceof Node)||!root.contains(e.target)){press=null;return;}
-    const through=misses(e.target,e.clientX,e.clientY),target=route(e.target,e.clientX,e.clientY);
-    press={pointer:e.pointerId,x:e.clientX,y:e.clientY,target:id(target),released:false,releaseTarget:null,canceled:false,through};
-    // Do not let a transparent viewport start a camera drag.
-    if(through)e.stopPropagation();
-  },capture);
-  doc.addEventListener("pointermove",moved,capture);
-  doc.addEventListener("pointerup",e=>{
-    if(!press||e.pointerId!==press.pointer)return;
-    moved(e);press.released=true;
-    press.releaseTarget=id(route(e.target,e.clientX,e.clientY));
-    if(!(e.target instanceof Node)||!root.contains(e.target))press.canceled=true;
-    if(press.through)e.stopPropagation();
-  },capture);
-  doc.addEventListener("pointercancel",e=>{if(press&&e.pointerId===press.pointer)press.canceled=true;},capture);
-  root.addEventListener("click",e=>{
-    if(!(e instanceof MouseEvent)||e.detail===0||!press)return;
-    const origin=press;press=null;
-    const target=route(e.target,e.clientX,e.clientY);
-    if(origin.canceled||!origin.released||origin.target!==origin.releaseTarget||origin.target!==id(target)){
-      e.preventDefault();e.stopImmediatePropagation();return;
-    }
-    if(origin.through&&target!==e.target){
-      e.preventDefault();e.stopImmediatePropagation();
-      // Route one resolved click, never a camera gesture or an activation through a different target.
-      target.dispatchEvent(new MouseEvent("click",{bubbles:true,cancelable:true,clientX:e.clientX,clientY:e.clientY,detail:0}));
-    }
-  },capture);
-  return ()=>listeners.abort();
+    const doc = root.ownerDocument;
+    const listeners = new AbortController();
+    const capture = { capture: true, signal: listeners.signal };
+    const object = (target) => {
+        const node = target instanceof Element ? target.closest(".show-link[data-object],.show-layer[data-object],.show-model[data-object]") : null;
+        return node && root.contains(node) ? node : null;
+    };
+    const id = (target) => object(target)?.getAttribute("data-object") ?? null;
+    const misses = (target, x, y) => {
+        const model = object(target);
+        if (!model?.classList.contains("show-model"))
+            return false;
+        const canvas = model.querySelector("canvas[data-model-viewport]");
+        return !!canvas && !modelViewportHit(canvas, x, y);
+    };
+    const route = (target, x, y) => {
+        if (!misses(target, x, y))
+            return target instanceof Element && root.contains(target) ? target : root;
+        for (const element of doc.elementsFromPoint(x, y)) {
+            if (root.contains(element) && !misses(element, x, y))
+                return element;
+        }
+        return root;
+    };
+    let press = null;
+    const moved = (e) => {
+        if (press && e.pointerId === press.pointer && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 8)
+            press.canceled = true;
+    };
+    doc.addEventListener("pointerdown", e => {
+        if (!e.isPrimary) {
+            if (press && !press.released)
+                press.canceled = true;
+            return;
+        }
+        if (e.button !== 0 || !(e.target instanceof Node) || !root.contains(e.target)) {
+            press = null;
+            return;
+        }
+        const through = misses(e.target, e.clientX, e.clientY), target = route(e.target, e.clientX, e.clientY);
+        press = { pointer: e.pointerId, x: e.clientX, y: e.clientY, target: id(target), released: false, releaseTarget: null, canceled: false, through };
+        // Do not let a transparent viewport start a camera drag.
+        if (through)
+            e.stopPropagation();
+    }, capture);
+    doc.addEventListener("pointermove", moved, capture);
+    doc.addEventListener("pointerup", e => {
+        if (!press || e.pointerId !== press.pointer)
+            return;
+        moved(e);
+        press.released = true;
+        press.releaseTarget = id(route(e.target, e.clientX, e.clientY));
+        if (!(e.target instanceof Node) || !root.contains(e.target))
+            press.canceled = true;
+        if (press.through)
+            e.stopPropagation();
+    }, capture);
+    doc.addEventListener("pointercancel", e => { if (press && e.pointerId === press.pointer)
+        press.canceled = true; }, capture);
+    root.addEventListener("click", e => {
+        if (!(e instanceof MouseEvent) || e.detail === 0 || !press)
+            return;
+        const origin = press;
+        press = null;
+        const target = route(e.target, e.clientX, e.clientY);
+        if (origin.canceled || !origin.released || origin.target !== origin.releaseTarget || origin.target !== id(target)) {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            return;
+        }
+        if (origin.through && target !== e.target) {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            // Route one resolved click, never a camera gesture or an activation through a different target.
+            target.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, clientX: e.clientX, clientY: e.clientY, detail: 0 }));
+        }
+    }, capture);
+    return () => listeners.abort();
 }
-
 /** Render static layers outside slide transitions and retain identical DOM. */
 const planeKeys = new WeakMap();
 export function slidePlane(scene) {
-    return {...scene, commands: scene.commands.filter(c => !c.superimposed)};
+    return { ...scene, commands: scene.commands.filter(c => !c.superimposed) };
 }
 export function layerPlane(screen, scene, activate, model) {
     const commands = scene.commands.filter(c => c.superimposed);
-    if (!commands.length) return null;
+    if (!commands.length)
+        return null;
     const key = JSON.stringify([Boolean(activate), Boolean(model), commands]);
     const prior = screen.querySelector(":scope > [data-superimposed-plane]");
-    if (prior && planeKeys.get(prior) === key) return prior;
-    const plane = draw({...scene, commands}, {background:false, activate, model});
+    if (prior && planeKeys.get(prior) === key)
+        return prior;
+    const plane = draw({ ...scene, commands }, { background: false, activate, model });
     plane.setAttribute("data-superimposed-plane", "");
-    planeKeys.set(plane,key);
+    planeKeys.set(plane, key);
     return plane;
 }
-
-/** Replace a presentation frame without losing keyboard focus on a surviving action. */
+/** Replace a presentation frame without losing keyboard focus on a surviving action.
+ * If the action disappears (e.g. a conditional binding or branch), return focus to the stage.
+ * Never steal focus from presenter controls or the editor. */
 export function replaceShowFrame(screen, ...children) {
     const active = screen.ownerDocument.activeElement;
     const action = active && screen.contains(active) ? active.closest(".show-link[data-object]") : null;
     const id = action?.getAttribute("data-object");
     const retained = children.find(node => node.parentNode === screen && node instanceof Element && node.hasAttribute("data-superimposed-plane"));
     if (retained) {
-      for (const child of [...screen.childNodes]) if (child !== retained) child.remove();
-      for (const child of children) if (child !== retained) screen.insertBefore(child, retained);
-    } else screen.replaceChildren(...children);
-    if (!id) return;
+        for (const child of [...screen.childNodes])
+            if (child !== retained)
+                child.remove();
+        for (const child of children)
+            if (child !== retained)
+                screen.insertBefore(child, retained);
+    }
+    else
+        screen.replaceChildren(...children);
+    if (!id)
+        return;
     const next = screen.querySelector(`.show-link[data-object="${CSS.escape(id)}"]`);
-    if (!next && !screen.hasAttribute("tabindex")) screen.setAttribute("tabindex", "0");
-    (next ?? screen).focus({preventScroll: true});
+    if (!next && !screen.hasAttribute("tabindex"))
+        screen.setAttribute("tabindex", "0");
+    (next ?? screen).focus({ preventScroll: true });
 }
-
 export function draw(scene, { selection, activate, gridStep, background = true, model } = {}) {
     const { width: cw, height: ch } = scene.canvas;
     const layer = s("g");
-    if (background) layer.append(s("rect", { attrs: { width: cw, height: ch, fill: color(scene.background.fill, "#ffffff") } }));
+    if (background)
+        layer.append(s("rect", { attrs: { width: cw, height: ch, fill: color(scene.background.fill, "#ffffff") } }));
     if (selection && gridStep) {
         layer.append(s("pattern", { attrs: { id: "spt-grid", width: gridStep, height: gridStep, patternUnits: "userSpaceOnUse" } }, s("circle", { attrs: { cx: 1, cy: 1, r: 0.9, fill: "#555" } })), s("rect", { attrs: { width: cw, height: ch, fill: "url(#spt-grid)", opacity: 0.4, "pointer-events": "none" } }));
     }
     for (const c of scene.commands) {
         const { width, height } = c.bounds;
         if (selection && c.superimposed && c.superimposed.source_slide_id !== scene.slide_id) {
-          layer.append(s("g", { attrs: { transform: place(c, c.bounds), "pointer-events": "none", "data-layer-preview": c.id } }, body(c)));
-          continue;
+            layer.append(s("g", { attrs: { transform: place(c, c.bounds), "pointer-events": "none", "data-layer-preview": c.id } }, body(c)));
+            continue;
         }
         if (c.master) { // template art: shown, but nothing to select or click
             layer.append(s("g", { attrs: { transform: place(c, c.bounds), "pointer-events": "none", "data-master": "" } }, body(c)));
@@ -515,9 +548,10 @@ export function draw(scene, { selection, activate, gridStep, background = true, 
                 node.append(s("rect", { attrs: { width, height, class: "selection" } }));
         }
         else if (model && c.kind === "sgeo" && c.payload.view?.dynamic3d && opacity > 0) {
-      node.classList.add("show-model");
-      node.addEventListener("click", e => e.stopPropagation());
-    } else if (activate && c.superimposed?.mode !== "click_through" && c.action && (c.action.kind !== "sequence" || c.action.trigger === "activate") && opacity > 0) {
+            node.classList.add("show-model");
+            node.addEventListener("click", e => e.stopPropagation());
+        }
+        else if (activate && c.superimposed?.mode !== "click_through" && c.action && (c.action.kind !== "sequence" || c.action.trigger === "activate") && opacity > 0) {
             node.classList.add("show-link");
             node.setAttribute("role", c.action.kind === "sequence" ? "button" : "link");
             node.setAttribute("tabindex", "0");

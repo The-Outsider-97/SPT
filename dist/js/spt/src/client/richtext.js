@@ -615,6 +615,17 @@ export function richText(editor, options) {
             void finish(false);
             return;
         }
+        if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+            e.preventDefault();
+            void finish(true);
+            return;
+        }
+        if (e.key === "F6") {
+            e.preventDefault();
+            selection();
+            bar.querySelector("button:not([disabled]), input:not([disabled]), select:not([disabled])")?.focus();
+            return;
+        }
         if (shortcut(e))
             return;
         if (e.key === "Tab") {
@@ -627,6 +638,34 @@ export function richText(editor, options) {
             else
                 indent(-1);
         }
+    });
+    bar.addEventListener("keydown", e => {
+        if (e.isComposing || e.defaultPrevented)
+            return;
+        if (e.key === "F6") {
+            e.preventDefault();
+            e.stopPropagation();
+            const caret = selection();
+            root.focus();
+            select(caret);
+        }
+        else if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+            e.preventDefault();
+            e.stopPropagation();
+            void finish(true);
+        }
+        else if (e.key === "Escape") {
+            e.preventDefault();
+            e.stopPropagation();
+            root.focus();
+            select(selection());
+        }
+    });
+    bar.addEventListener("focusout", () => {
+        window.setTimeout(() => {
+            if (!ended && !bar.contains(document.activeElement) && !root.contains(document.activeElement))
+                void finish(true);
+        }, 0);
     });
     root.addEventListener("keyup", (e) => { e.stopPropagation(); selection(); refresh(); });
     root.addEventListener("pointerdown", (e) => e.stopPropagation());

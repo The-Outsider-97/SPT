@@ -221,3 +221,7 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# SPT ships its compiled client. The generic "dist/" rule above silently left new modules out of commits.
+!dist/
+!dist/**

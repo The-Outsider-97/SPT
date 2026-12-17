@@ -309,7 +309,7 @@ export function interactionTools(editor: Editor, previewSlide: (node: SVGSVGElem
         ...(outgoing.get(id)??[]).slice(0,200).map(e=>h("div",{class:"interaction-edge"},h("span",{class:"muted",text:e.kind+" → "}),e.to?button(names.get(e.to)??e.to,()=>openSlide(e.to!)):h("span",{text:"Previous visit"}))),
         (outgoing.get(id)?.length??0)>200?note("First 200 outgoing connections shown."):null,
         ...(ruleMap.get(id)??[]).map(rule=>h("div",{class:"interaction-edge",text:ruleLabel(rule)})))),
-        visible.length>200?note("First 200 matching slides in this list. Filter or use the graph pages to inspect the rest."):null);
+        ...(visible.length>200?[note("First 200 matching slides in this list. Filter or use the graph pages to inspect the rest.")]:[]));
     }
     zoom.oninput=scale;
     visual.ontoggle=()=>{if(!visual.open)diagram.replaceChildren();else if(!diagram.childElementCount)renderDiagram(matches());};
