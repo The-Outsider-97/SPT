@@ -352,6 +352,11 @@ async function addTextBox(at?: { x: number; y: number }, slide?: string): Promis
     op: "insert_object", slide_id: model.slide.id, element_id: id, kind: "text", bounds: { x, y, width, height },
     name: "Text " + (model.slide.elements.length + 1), text: "", style: { text_fit: "grow" },
   }], {}, [id]);
+  // The box opens for typing only if the keyboard is still free: words already going into the Text field (or any other field)
+  // stay there, and a key pressed meanwhile must not land in an editor that opened underneath it.
+  const held = document.activeElement;
+  const typingElsewhere = drafts.size > 0 || (held instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(held.tagName) && !surface.contains(held));
+  if (typingElsewhere) return;
   fresh = id;
   editText();
 }
