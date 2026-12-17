@@ -303,7 +303,7 @@ export function interactionTools(editor, previewSlide, reviewDeck) {
         visible.length>200?note("First 200 matching slides in this list. Filter or use the graph pages to inspect the rest."):null);
     }
     zoom.oninput=scale;
-    visual.ontoggle=()=>{if(visual.open)renderDiagram(matches());};
+    visual.ontoggle=()=>{if(!visual.open)diagram.replaceChildren();else if(!diagram.childElementCount)renderDiagram(matches());};
     search.oninput=()=>{page=0;render();};render();
   }
 
