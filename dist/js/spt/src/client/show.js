@@ -1,6 +1,6 @@
 /** The presenter console and the audience window. Both poll the show that the local process is running. */
 import { ApiError, applyAppearance, createClient, normaliseAppearance, s } from "./kit.js";
-import { draw, notesOf, setAssetSource } from "./scene.js";
+import { draw, notesOf, replaceShowFrame, setAssetSource } from "./scene.js";
 import { transitionFrame } from "./transitions.js";
 const $ = (id) => document.getElementById(id);
 const queryParams = new URLSearchParams(location.search);
@@ -95,7 +95,7 @@ function paint(frame) {
     state = frame;
     if (frame.idle) {
         hear(frame);
-        screen.replaceChildren();
+        replaceShowFrame(screen);
         $("endMessage").textContent = "Waiting for a presentation";
         if (!audience)
             exit();
@@ -118,10 +118,10 @@ function paint(frame) {
     $("endMessage").textContent = frame.ended && !frame.blank ? "End of presentation" : frame.feedback ?? "";
     if (!("scene" in frame))
         return;
-    const focused = document.activeElement?.dataset?.["object"];
-    screen.replaceChildren();
-    if (!frame.scene)
+    if (!frame.scene) {
+        replaceShowFrame(screen);
         return;
+    }
     const { width: w, height: ht } = frame.scene.canvas;
     const box = `0 0 ${w} ${ht}`;
     screen.setAttribute("viewBox", box);
@@ -133,9 +133,7 @@ function paint(frame) {
     }
     else
         contents.append(incoming);
-    screen.append(contents);
-    if (focused)
-        screen.querySelector(`[data-object="${CSS.escape(focused)}"][role=link]`)?.focus({ preventScroll: true });
+    replaceShowFrame(screen, contents);
 }
 function schedule() {
     window.clearTimeout(timer);
@@ -204,7 +202,7 @@ const KEYS = {
 };
 document.addEventListener("keydown", (e) => {
     const target = e.target;
-    if (e.altKey || e.ctrlKey || e.metaKey || e.repeat || target.closest("select") || (target.closest("button,a,[role=link]") && [" ", "Enter"].includes(e.key)))
+    if (e.altKey || e.ctrlKey || e.metaKey || e.repeat || target.closest("select") || (target.closest("button,a,.show-link") && [" ", "Enter"].includes(e.key)))
         return;
     const action = KEYS[e.key.toLowerCase()];
     if (action) {
