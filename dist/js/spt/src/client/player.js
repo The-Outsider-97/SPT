@@ -20,15 +20,16 @@ let started = false;
 let dynamicStart = performance.now(), slideStart = dynamicStart;
 const modelViews = new Map();
 const modelRuntime = {
-  time: (_, persistent) => (performance.now()-(persistent?dynamicStart:slideStart))/1000,
-  view: id => modelViews.get(id),
-  change: (id, gesture) => {
-    const config = deck.slides[page].scene.commands.find(c=>c.id===id)?.payload.view?.dynamic3d;
-    if(!config || !started || ended) return;
-    modelViews.set(id, changeCamera(modelViews.get(id)??config, gesture, config));
-  },
-  active: () => started && !ended,
-  reduced: () => matchMedia("(prefers-reduced-motion: reduce)").matches,
+    time: (_, persistent) => (performance.now() - (persistent ? dynamicStart : slideStart)) / 1000,
+    view: id => modelViews.get(id),
+    change: (id, gesture) => {
+        const config = deck.slides[page].scene.commands.find(c => c.id === id)?.payload.view?.dynamic3d;
+        if (!config || !started || ended)
+            return;
+        modelViews.set(id, changeCamera(modelViews.get(id) ?? config, gesture, config));
+    },
+    active: () => started && !ended,
+    reduced: () => matchMedia("(prefers-reduced-motion: reduce)").matches,
 };
 let animation = 0;
 let routeStart = 0;
@@ -42,23 +43,27 @@ let values = initial(variables), feedback = "";
 let completedCue = 0;
 let cueDeadline = Infinity;
 function automatic(event) {
-  const actions = deck.slides[page].automatic ?? [];
-  if (!actions.some(a => a.trigger === event)) return;
-  try {
-    const result = dispatch(actions, variables, values, feedback, bindings, event);
-    values = result.values; feedback = result.feedback;
-    setFeedback(feedback);
-  } catch (e) {
-    // Standalone shows have no presenter window. Keep details local and show a safe message.
-    console.warn("SPT automatic interaction:", e);
-    setFeedback("Automatic interaction failed. You can continue or go back.");
-  }
+    const actions = deck.slides[page].automatic ?? [];
+    if (!actions.some(a => a.trigger === event))
+        return;
+    try {
+        const result = dispatch(actions, variables, values, feedback, bindings, event);
+        values = result.values;
+        feedback = result.feedback;
+        setFeedback(feedback);
+    }
+    catch (e) {
+        // Standalone shows have no presenter window. Keep details local and show a safe message.
+        console.warn("SPT automatic interaction:", e);
+        setFeedback("Automatic interaction failed. You can continue or go back.");
+    }
 }
 function syncCue(now = performance.now()) {
-  if (ended || part <= completedCue || now < cueDeadline) return false;
-  completedCue = part;
-  automatic("cue_complete");
-  return true;
+    if (ended || part <= completedCue || now < cueDeadline)
+        return false;
+    completedCue = part;
+    automatic("cue_complete");
+    return true;
 }
 let lastPaint;
 const setFeedback = (message) => { $("interactionFeedback").textContent = message; };
@@ -92,11 +97,12 @@ function sound(asset, volume, after) {
     }, after * 1000));
 }
 let displayedScene;
-const activateLayer = id => { if (displayedScene) follow(id, displayedScene); };
+const activateLayer = (id) => { if (displayedScene)
+    follow(id, displayedScene); };
 function paint(scene, outgoing, progress = 1) {
     lastPaint = { scene, outgoing, progress };
     // Route samples may contain departing content; overlays follow the current visit.
-    scene = {...scene, commands: [...scene.commands.filter(c => !c.superimposed), ...deck.slides[page].scene.commands.filter(c => c.superimposed)]};
+    scene = { ...scene, commands: [...scene.commands.filter(c => !c.superimposed), ...deck.slides[page].scene.commands.filter(c => c.superimposed)] };
     scene = bindScene(scene, values);
     displayedScene = scene;
     const { width: w, height: h } = scene.canvas;
@@ -156,8 +162,12 @@ function run(outgoing, route) {
         paint(read(route[0]));
     else
         paint(sceneAt(of, part, reduce ? segment.frames.length - 1 : 0), outgoing, moving ? 0 : 1);
-    if (Math.max(length, cueLength) === 0) { syncCue(began); paint(settled(of, part)); }
-    else animation = requestAnimationFrame(tick);
+    if (Math.max(length, cueLength) === 0) {
+        syncCue(began);
+        paint(settled(of, part));
+    }
+    else
+        animation = requestAnimationFrame(tick);
     $("where").textContent = `${page + 1} / ${deck.slides.length}`;
 }
 function visit(target) {
@@ -168,7 +178,7 @@ function visit(target) {
     if (history.length > HISTORY_LIMIT)
         history.shift();
     page = target;
-  slideStart = performance.now();
+    slideStart = performance.now();
     part = completedCue = 0;
     automatic("slide_enter");
     run(outgoing, route);
@@ -201,11 +211,22 @@ function back(returnVisit = false) {
     syncCue();
     const departing = deck.slides[page];
     let reverse = false;
-    if (ended) { ended = false; completedCue = part; automatic("slide_enter"); }
-    else if (!returnVisit && part > 0) { part--; completedCue = part; }
+    if (ended) {
+        ended = false;
+        completedCue = part;
+        automatic("slide_enter");
+    }
+    else if (!returnVisit && part > 0) {
+        part--;
+        completedCue = part;
+    }
     else if (history.length) {
-        automatic("slide_leave"); [page, part] = history.pop(); slideStart = performance.now();
-        completedCue = part; automatic("slide_enter"); reverse = true;
+        automatic("slide_leave");
+        [page, part] = history.pop();
+        slideStart = performance.now();
+        completedCue = part;
+        automatic("slide_enter");
+        reverse = true;
     }
     else {
         if (returnVisit)
@@ -244,7 +265,8 @@ function back(returnVisit = false) {
 function follow(id, displayed) {
     if (!started || ended)
         return;
-    if (syncCue() && lastPaint) paint(lastPaint.scene, lastPaint.outgoing, lastPaint.progress);
+    if (syncCue() && lastPaint)
+        paint(lastPaint.scene, lastPaint.outgoing, lastPaint.progress);
     const command = bindScene(displayed, values).commands.find((c) => c.id === id && c.action && (c.style.opacity ?? 1) > 0);
     // A morph sample can contain outgoing objects. Only actions belonging to
     // the current authored slide may navigate from it.
@@ -252,7 +274,8 @@ function follow(id, displayed) {
     if (!command?.action || !authored?.action || command.action.kind !== authored.action.kind || command.action.slide_id !== authored.action.slide_id)
         return;
     if (authored.action.kind === "sequence") {
-        if (authored.action.trigger !== "activate") return;
+        if (authored.action.trigger !== "activate")
+            return;
         try {
             const result = plan(authored.action, variables, values, feedback, bindings, history.length > 0, part + 1 < deck.slides[page].segments.length);
             const terminal = result.terminal;
@@ -287,7 +310,8 @@ function start() {
     if (started)
         return;
     started = true;
-  dynamicStart = slideStart = performance.now(); modelViews.clear();
+    dynamicStart = slideStart = performance.now();
+    modelViews.clear();
     $("start").hidden = true;
     if (deck.music && deck.assets[deck.music.asset_id]) {
         music = new Audio(deck.assets[deck.music.asset_id]);

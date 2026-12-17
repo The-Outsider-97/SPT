@@ -14,6 +14,7 @@
   <div class="app-frame">
     <header class="app-top">
       <button id="homeBtn" class="tbtn" type="button" data-glyph="home" aria-label="Home" title="Home: recovered work, latest and favorite presentations" aria-pressed="false"></button>
+      <button id="commandSearch" class="tbtn" type="button" data-glyph="search" aria-label="Command palette" title="Command palette (Ctrl+K / Cmd+K)"></button>
       <button id="menu" class="tbtn" type="button" data-glyph="menu" data-ico="sandwich" aria-label="Menu" title="Menu" aria-haspopup="menu"></button>
       <button id="saveDeck" class="tbtn" type="button" data-glyph="save" data-ico="save" aria-label="Save .spt" title="Save .spt (Ctrl+S)"><span id="dirty" class="dirty-dot" hidden></span></button>
       <button id="undo" class="tbtn" type="button" data-glyph="undo" data-ico="undo" aria-label="Undo" title="Undo (Ctrl+Z)"></button>
@@ -191,6 +192,7 @@
         </div>
       </div>
       <div class="ribbon-panel" id="tabView" role="tabpanel" hidden>
+        <div class="ribbon-group"><div class="ribbon-controls"><button class="rbtn" type="button" id="slideSorter" data-glyph="grid">Slide sorter</button><button class="rbtn" type="button" id="manageSections" data-glyph="list" disabled>Sections</button></div><span class="ribbon-label">Navigation</span></div>
         <div class="ribbon-group">
           <div class="ribbon-controls">
             <label><input id="snap" type="checkbox" checked> Snap to grid</label>
@@ -469,6 +471,7 @@
             <summary data-glyph="check-circle">Assistant</summary>
             <div class="rbody" id="assistantOutput" aria-live="polite"></div>
           </details>
+          <input type="search" id="inspectorSearch" aria-label="Find inspector settings" placeholder="Find inspector settings" autocomplete="off">
           <details class="rsec" id="slideSection" open>
             <summary data-glyph="layout" data-ico="r-sections">Slide</summary>
             <div class="rbody"><label class="field">Slide title<input id="slideTitle" data-edit type="text" required maxlength="250"></label></div>
@@ -544,7 +547,6 @@
                   <label class="field">Stroke width<input type="number" min="0" max="1000" step="any" id="stroke_width" data-edit></label>
                 </div>
                 <label class="field">Opacity<input type="number" min="0" max="1" step=".05" id="opacity" data-edit></label>
-                <div id="styleTools" class="style-tools" hidden></div>
                 <div class="row" id="cropRow"><button class="btn small" type="button" id="cropImageField">Crop picture</button></div>
                 <div class="row"><button class="btn small" type="button" id="motionPathField">Motion path…</button></div>
                 <label class="field">Alt text<input id="altText" data-edit type="text"></label>
@@ -553,6 +555,8 @@
                 <button class="btn small" type="button" id="modelOptions" hidden>3D viewing options…</button>
                 <label class="switch"><input id="objectLock" data-edit type="checkbox"> <span>Lock object</span></label>
               </div>
+              <div id="styleTools" class="style-tools rbody" hidden></div>
+              <div class="row format-actions" role="group" aria-label="Format painter"><button type="button" class="btn small" id="copyFormat" disabled>Copy format</button><button type="button" class="btn small" id="applyFormat" disabled>Apply format</button><button type="button" class="btn small" id="resetFormat" disabled>Reset style…</button></div>
             </div>
           </details>
           <details class="rsec" id="arrangement">

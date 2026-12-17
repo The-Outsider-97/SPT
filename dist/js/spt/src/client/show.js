@@ -26,11 +26,11 @@ const view = audience ? "audience" : "presenter";
 let state = null;
 let modelSample = performance.now();
 const modelRuntime = {
-  time: (_, persistent) => (persistent ? state?.dynamic_time ?? 0 : state?.slide_time ?? 0) + (state && !state.paused && !state.blank && !state.ended && !state.idle ? (performance.now()-modelSample)/1000 : 0),
-  view: id => state?.model_views?.[id],
-  change: (id, gesture) => control("model_view", {id, ...gesture}),
-  active: () => !!state && !state.blank && !state.ended && !state.idle,
-  reduced: () => Boolean(state?.reduced_motion) || matchMedia("(prefers-reduced-motion: reduce)").matches,
+    time: (_, persistent) => (persistent ? state?.dynamic_time ?? 0 : state?.slide_time ?? 0) + (state && !state.paused && !state.blank && !state.ended && !state.idle ? (performance.now() - modelSample) / 1000 : 0),
+    view: id => state?.model_views?.[id],
+    change: (id, gesture) => control("model_view", { id, ...gesture }),
+    active: () => !!state && !state.blank && !state.ended && !state.idle,
+    reduced: () => Boolean(state?.reduced_motion) || matchMedia("(prefers-reduced-motion: reduce)").matches,
 };
 let timer;
 let epoch = 0;
@@ -101,7 +101,7 @@ const friendly = (e) => (e instanceof ApiError ? e.friendly : e instanceof Error
 const report = (e) => { $(audience ? "endMessage" : "showStatus").textContent = friendly(e); };
 function paint(frame) {
     state = frame;
-  modelSample = performance.now();
+    modelSample = performance.now();
     if (frame.idle) {
         hear(frame);
         replaceShowFrame(screen);
@@ -122,7 +122,7 @@ function paint(frame) {
         for (const [action, pressed] of [["blank", frame.blank], ["pause", frame.paused]])
             document.querySelector(`[data-control=${action}]`).setAttribute("aria-pressed", String(Boolean(pressed)));
         $("showStatus").textContent = frame.interaction_error ? "Automatic interaction: " + frame.interaction_error : "";
-        $("sessionValues").textContent = Object.entries(frame.session_values ?? {}).map(([id,value])=>(frame.session_names?.[id] ?? id)+": "+String(value)).join("\n");
+        $("sessionValues").textContent = Object.entries(frame.session_values ?? {}).map(([id, value]) => (frame.session_names?.[id] ?? id) + ": " + String(value)).join("\n");
     }
     $("endMessage").textContent = frame.ended && !frame.blank ? "End of presentation" : frame.feedback ?? "";
     if (!("scene" in frame))
