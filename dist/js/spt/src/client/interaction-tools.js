@@ -1,6 +1,6 @@
 /** The interaction workspace uses the shared dialogs and native edit queue. No author-entered script or JSON executes. */
 import { h, s, labelled, openDialog, confirmDialog } from "./kit.js";
-import { draw } from "./scene.js";
+import { draw, replaceShowFrame } from "./scene.js";
 
 const control = (options, value) => {
   const el = h("select", {}, options.map(([key,label]) => h("option", {value:key, text:label})));
@@ -140,9 +140,13 @@ export function interactionTools(editor) {
     await editor.edit();
     const v=version(), items=records(), graph=await editor.api.get("/interaction/graph",v), datasets=(await editor.api.get("/smart/datasets")).datasets, list=h("div",{class:"interaction-list"});
     if(!current(v))throw Error("The presentation changed.");
+    const names=new Map(slides());
     function render(){
       list.replaceChildren(...items.map((item,i)=>h("div",{class:"interaction-node"},h("strong",{text:item.name+" · "+item.type+(item.source?" · dataset cell":item.derived?" · derived":"")}),
         note((graph.usage[item.id]?.count??0)+" authored uses at opening"),
+        graph.usage[item.id]?.items.length?h("details",{},h("summary",{text:"Show references"}),
+          ...graph.usage[item.id].items.map(use=>note(use.kind+" · "+(use.slide?names.get(use.slide)??use.slide:items.find(v=>v.id===use.variable)?.name??use.variable??"Variable")+(use.object?" · Object "+use.object:""))),
+          graph.usage[item.id].count>graph.usage[item.id].items.length?note("First "+graph.usage[item.id].items.length+" references shown."):null):null,
         h("div",{class:"row"},button("Edit",()=>{void variableDialog(item,items.slice(0,i),datasets).then(r=>{if(r){items[i]=r;render();}});}),
           button("Up",()=>{if(i>0){[items[i-1],items[i]]=[items[i],items[i-1]];render();}}),
           button("Down",()=>{if(i+1<items.length){[items[i+1],items[i]]=[items[i],items[i+1]];render();}}),
@@ -213,7 +217,7 @@ export function interactionTools(editor) {
   }
   async function rehearse(){
     await editor.edit();
-    const v=version(), origin=editor.model.slide.id, events=[], screen=s("svg",{attrs:{role:"group","aria-label":"Rehearsal slide",width:"100%"}}), status=h("p",{attrs:{role:"status"}}), trace=h("pre",{class:"interaction-trace"}), values=h("pre",{class:"interaction-trace"});
+    const v=version(), origin=editor.model.slide.id, events=[], screen=s("svg",{attrs:{role:"group","aria-label":"Rehearsal slide",tabindex:"0",width:"100%"}}), status=h("p",{attrs:{role:"status"}}), trace=h("pre",{class:"interaction-trace"}), values=h("pre",{class:"interaction-trace"});
     let busy=false;
     const dialog=openDialog({title:"Isolated interaction rehearsal",size:"wide",body:[note("Reduced-motion deterministic replay. No live-show or document changes."),screen,
       h("div",{class:"row"},button("Back",()=>void run({action:"back"})),button("Next",()=>void run({action:"next"})),button("Wait 1s",()=>void run({action:"wait",seconds:1})),button("Reset",()=>{if(!busy){events.length=0;void run();}})),status,h("h3",{text:"Session values"}),values,h("h3",{text:"Event trace"}),trace],noCancel:true,actions:[{label:"Close",run:()=>null}]});
@@ -227,8 +231,8 @@ export function interactionTools(editor) {
         const frame=await editor.api.post("/interaction/simulate",{...v,slide:origin,events:proposed});
         if(!dialog.el.isConnected)return;
         if(event)events.push(event);
-        screen.replaceChildren();
-        if(frame.scene){screen.setAttribute("viewBox","0 0 "+frame.scene.canvas.width+" "+frame.scene.canvas.height);screen.append(draw(frame.scene,{activate:id=>void run({action:"activate",target:id})}));}
+        if(frame.scene){screen.setAttribute("viewBox","0 0 "+frame.scene.canvas.width+" "+frame.scene.canvas.height);replaceShowFrame(screen,draw(frame.scene,{activate:id=>void run({action:"activate",target:id})}));}
+        else replaceShowFrame(screen);
         status.textContent=(frame.ended?"End":names.get(frame.slide_id)??frame.slide_id)+" · Cue "+frame.cue+"/"+frame.cue_count+(frame.feedback?" · "+frame.feedback:"")+(frame.interaction_error?" · Automatic interaction: "+frame.interaction_error:"");
         values.textContent=Object.entries(frame.session_values??{}).map(([key,value])=>(frame.session_names?.[key]??key)+": "+String(value)).join("\n");
         trace.textContent=[...frame.trace.map(t=>t.sequence+" "+t.event+" → "+(names.get(t.slide)??t.slide)),...(frame.automatic_trace??[]).map(t=>"Auto "+t.number+" · "+t.event+" · "+t.status+" → "+(names.get(t.slide)??t.slide))].join("\n");
