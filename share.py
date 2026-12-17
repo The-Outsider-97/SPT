@@ -51,7 +51,8 @@ FORMATS = {
     "md": ("Outline (text and notes)", ".md", False, ["Pictures, layout, animations and sound", "Interactive slide navigation, session actions and variables; bindings use authored fallback"]),
 }
 _MODULES = (("spt:dom", "tools/web/src/dom.js"), ("spt:scene", "spt/src/client/scene.js"), ("spt:paint", "spt/src/client/paint.js"),
-            ("spt:textmodel", "spt/src/client/textmodel.js"), ("spt:transitions", "spt/src/client/transitions.js"), ("spt:player", "spt/src/client/player.js"), ("spt:interaction-runtime", "spt/src/client/interaction-runtime.js"))
+            ("spt:textmodel", "spt/src/client/textmodel.js"), ("spt:transitions", "spt/src/client/transitions.js"), ("spt:player", "spt/src/client/player.js"), ("spt:interaction-runtime", "spt/src/client/interaction-runtime.js"),
+            ("spt:model3d", "spt/src/client/model3d.js"), ("spt:math3d", "tools/web/src/math3d.js"))
 
 
 def formats():
@@ -254,7 +255,7 @@ def _segments(document, slide_id, timeline, budget=None):
 
 
 def show_data(document):
-    slides, images, sounds = [], set(), set()
+    slides, images, sounds, models = [], set(), set(), set()
     variables = getattr(document, "session_runtime_variables", [])
     bindings = []
     from src.utils.presentation_formats.spt_container import FEATURES
@@ -277,6 +278,8 @@ def show_data(document):
             asset = command["payload"].get("asset_id")
             if command["kind"] in {"image", "sdrw"} and asset:
                 images.add(asset)
+            if command["kind"] == "sgeo" and command["payload"].get("view", {}).get("dynamic3d") and asset:
+                models.add(asset)
             command.pop("name", None)
         arrive = slide["transition"].get("sound")
         sounds.update(s["asset"] for segment in segments for s in segment["sounds"])
@@ -318,6 +321,12 @@ def show_data(document):
     for asset in sorted(images):
         mime, raw = document.visual_asset(asset)
         assets[asset] = f"data:{mime};base64,{b64encode(raw).decode('ascii')}"
+    for asset in sorted(models):
+        raw = json.dumps(document.model_render_data(asset), separators=(",", ":"), ensure_ascii=True, allow_nan=False).encode("utf-8")
+        if len(raw) > budget[1]:
+            raise BadRequest("Portable 3D model data exceeds the export budget.")
+        budget[1] -= len(raw)
+        assets[asset] = f"data:application/json;base64,{b64encode(raw).decode('ascii')}"
     for asset in sorted(sounds):
         mime, raw = document.audio_asset(asset)
         assets[asset] = f"data:{mime};base64,{b64encode(raw).decode('ascii')}"
@@ -330,7 +339,7 @@ def _module(client_dir, path):
         source = (client_dir / "js" / path).read_text(encoding="utf-8")
     except OSError as exc:
         raise DependencyMissing("The web page needs SPT's built client (dist). Run: npm run build") from exc
-    names = {"./kit.js": "spt:dom", "./scene.js": "spt:scene", "./paint.js": "spt:paint", "./textmodel.js": "spt:textmodel", "./transitions.js": "spt:transitions", "./interaction-runtime.js": "spt:interaction-runtime"}
+    names = {"./kit.js": "spt:dom", "./scene.js": "spt:scene", "./paint.js": "spt:paint", "./textmodel.js": "spt:textmodel", "./transitions.js": "spt:transitions", "./interaction-runtime.js": "spt:interaction-runtime", "./model3d.js": "spt:model3d", "../../../tools/web/src/math3d.js": "spt:math3d"}
     for old, new in names.items():
         source = source.replace(f'from "{old}"', f'from "{new}"')
     left = re.findall(r'from "(\./[^"]+)"', source)
