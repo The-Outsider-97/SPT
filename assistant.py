@@ -386,12 +386,13 @@ class Assistant:
             with self._admitted():
                 agent, ledger = self._ledger()
                 event_id = event_id or token_hex(16)
+                actor = {"id": agent_id, "type": "system" if agent_id == "slai.writer" else "ai"}
                 with self.hub.timed("Provenance Agent", "record_audit_event") as call:
                     outcome = agent.record_audit_event(
                         ledger,
                         event_id=event_id,
                         kind=kind,
-                        actor={"id": agent_id, "type": "system" if agent_id == "slai.writer" else "ai"},
+                        actor=actor,
                         subject={"deck": document_id},
                         revision={"before": before, "after": after},
                         payload=payload,
@@ -400,6 +401,7 @@ class Assistant:
                     if (not isinstance(record, dict) or record.get("event_id") != event_id
                             or record.get("kind") != kind or record.get("subject") != {"deck": document_id}
                             or record.get("revision") != {"before": before, "after": after}
+                            or record.get("actor") != actor or record.get("payload") != payload
                             or type(outcome.get("mirrored")) is not bool):
                         call["ok"] = False
                         return {"recorded": False, "reason": "Provenance returned an unverified event receipt."}
