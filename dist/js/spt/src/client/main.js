@@ -40,6 +40,7 @@ const selection = new Set();
 const drafts = new Set();
 let model;
 let appearance = { ...DEFAULT_APPEARANCE };
+let historyReturn = false;
 let pending = 0;
 let chain = Promise.resolve();
 let navigating = false;
@@ -132,7 +133,7 @@ function render(next) {
     $("sizeLabel").textContent = `${canvas.width} × ${canvas.height} pt`;
     surface.style.setProperty("--ratio", String(canvas.width / canvas.height));
     const link = select("linkTarget").value;
-    select("linkTarget").replaceChildren(new Option("No link", ""), ...listLabels());
+    select("linkTarget").replaceChildren(new Option("No link", ""), ...(historyReturn ? [new Option("Return to previous visit", "@return")] : []), ...listLabels());
     if (drafts.has("linkTarget"))
         select("linkTarget").value = link;
     paintSelection();
@@ -202,7 +203,7 @@ function paintSelection() {
     // Growing is for a text box; a shape keeps its own shape.
     for (const option of select("text_fit").querySelectorAll('option[value="grow"]'))
         option.hidden = option.disabled = o.kind !== "text";
-    field("linkTarget", o.action?.slide_id || "");
+    field("linkTarget", o.action?.kind === "return" ? "@return" : o.action?.slide_id || "");
     field("altText", o.accessibility.alt_text || "");
 }
 /* ------------------------------------------------------------------ edits */
@@ -273,8 +274,10 @@ function draftOperations() {
             updates["accessibility"] = { ...o.accessibility, alt_text: input("altText").value || null };
         if (drafts.has("objectLock"))
             updates["locked"] = input("objectLock").checked;
-        if (drafts.has("linkTarget"))
-            ops.push({ op: "set_slide_link", element_id: o.id, target_slide_id: select("linkTarget").value || null });
+        if (drafts.has("linkTarget")) {
+            const target = select("linkTarget").value;
+            ops.push(target === "@return" && historyReturn ? { op: "set_object_action", element_id: o.id, action: { kind: "return" } } : { op: "set_slide_link", element_id: o.id, target_slide_id: target || null });
+        }
         if (Object.keys(updates).length)
             ops.push({ op: "update_element", element_id: o.id, updates, unlock: o.locked && updates["locked"] === false });
     }
@@ -865,6 +868,7 @@ ribbonTabs(document.querySelector(".ribbon-tabs"));
 $("themeSlot").replaceWith(theme.el);
 async function start() {
     const config = await api.get("/config");
+    historyReturn = config.history_return === true;
     effects.setUp(config.effects);
     audio.setUp(config.sounds);
     shares.setUp(config.formats);

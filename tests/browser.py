@@ -70,6 +70,16 @@ def run(agents=False):
         (root/"morph.html").write_bytes(share.build(morph,"web",options={},client_dir=app/"dist")[0])
         with serve(root/"morph", morph_deck()) as url:
             subprocess.run(["node", script, url, str(root), "morph"], check=True, timeout=100)
+        from src.utils.presentation_formats.spt_container import FEATURES
+        if "history-return-v1" in FEATURES:
+            from applications.spt.examples.make_branching_review import make_deck
+            branch = make_deck()
+            (root/"history.html").write_bytes(share.build(branch, "web", options={}, client_dir=app/"dist")[0])
+            with serve(root/"history", branch) as url:
+                for stage in ("history-web", "history-live"):
+                    subprocess.run(["node", script, url, str(root), stage], check=True, timeout=100)
+        else:
+            print("SKIPPED history-return browser tests: paired SLAI feature is unavailable")
         for stage in ("show", "author", "restart", "web", "review"):
             deck = show if stage == "show" else review_deck() if stage == "review" else None
             with serve(root / "checks" if stage == "review" else root, deck) as url:

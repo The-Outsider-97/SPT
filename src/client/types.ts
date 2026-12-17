@@ -1,6 +1,6 @@
 /** What the editor's modules share: the shape of the server's state and the handful of actions they all use. */
 import type { createClient } from "./kit.js";
-import type { Scene } from "./scene.js";
+import type { Scene, ObjectAction } from "./scene.js";
 import type { Margins, Guide, Snapping } from "./snap.js";
 
 export interface Sound { asset_id: string; volume: number }
@@ -30,7 +30,7 @@ export interface Item {
   /** Hidden only while editing (the Layers panel's pencil); shows and exports still draw it. */
   edit_hidden?: boolean; transform?: { rotation: number; skew_x: number; skew_y: number; scale_x: number; scale_y: number };
   bounds: { x: number; y: number; width: number; height: number };
-  accessibility: { alt_text?: string | null }; action?: { slide_id?: string } | null;
+  accessibility: { alt_text?: string | null }; action?: ObjectAction | null;
   /** Set on an object that fills one of its layout's placeholders. */
   placeholder?: { id: string; role: string };
 }

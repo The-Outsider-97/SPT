@@ -632,3 +632,38 @@ def test_provenance_receipt_must_match_actor_and_approved_payload(tmp_path, fiel
     assert state["audit"]["recorded"] is False
     assert state["audit"]["local"] == "applied"
     assert app.document.title == "test"
+
+
+def test_navigation_review_reaches_hidden_branches_and_accepts_user_driven_cycles():
+    doc = SPTDocument.new("Design review")
+    start = doc.query_slides()[0]["id"]
+    detail = doc.add_slide("Detail")
+    reference = doc.add_slide("Private reference")
+    decision = doc.add_slide("Decision")
+    link = doc.add_shape(start, BOX, text="Open detail")
+    back = doc.add_shape(detail, BOX, text="Return to overview")
+    doc.apply([
+        dict(op="update_slide", slide_id=detail, updates={"hidden": True}),
+        dict(op="update_slide", slide_id=reference, updates={"hidden": True}),
+        dict(op="set_slide_link", element_id=link, target_slide_id=detail),
+        dict(op="set_slide_link", element_id=back, target_slide_id=start),
+    ])
+    before = doc.dumps()
+    report = slide_checks(doc, Scope())
+    unreachable = [f["slide_id"] for f in report["findings"] if "No authored route" in f["message"]]
+    assert unreachable == [reference]
+    assert decision not in unreachable and detail not in unreachable
+    assert doc.dumps() == before
+    scoped = slide_checks(doc, Scope("slide", reference))
+    assert not any("No authored route" in f["message"] for f in scoped["findings"])
+    doc.apply([dict(op="set_slide_link", element_id=link, target_slide_id=reference)])
+    assert [f["slide_id"] for f in slide_checks(doc, Scope())["findings"]
+            if "No authored route" in f["message"]] == [detail]
+
+
+def test_navigation_review_all_hidden_has_no_default_start():
+    doc = SPTDocument.new("Reference deck")
+    start = doc.query_slides()[0]["id"]
+    doc.apply([dict(op="update_slide", slide_id=start, updates={"hidden": True})])
+    report = slide_checks(doc, Scope())
+    assert any("All slides are hidden" in f["message"] for f in report["findings"])

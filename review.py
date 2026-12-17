@@ -162,9 +162,15 @@ def slide_checks(doc, scope):
     """SPT's structural checks are independent of any installed model or language pack."""
     found, scanned, count = [], 0, 0
     limited = False
+    navigation = []
     titles = Counter(row["title"].strip().casefold() for row in doc.query_slides(limit=None)) if scope.kind == "deck" else {}
     for number, slide in scope.slides(doc):
         scanned += 1
+        if scope.kind == "deck":
+            # Include all authored links (even currently hidden objects): reachability is
+            # a conservative structural check, not a proof of runtime accessibility.
+            navigation.append(({"id": slide["id"], "hidden": slide["hidden"]}, {obj["action"]["slide_id"] for obj in slide["elements"]
+                                       if (obj.get("action") or {}).get("slide_id")}))
 
         def flag(field, message, obj=None):
             nonlocal count
@@ -230,6 +236,35 @@ def slide_checks(doc, scope):
             limited = True
         for eid, message in animation_findings(full, selected):
             flag("object", message, objects[eid])
+    if navigation:
+        # Linear playback skips hidden destinations, even when leaving a hidden slide.
+        # Reverse traversal finds the next visible destination in O(slides + links).
+        edges, following = {}, None
+        for slide, links in reversed(navigation):
+            edges[slide["id"]] = links | ({following} if following is not None else set())
+            if not slide["hidden"]:
+                following = slide["id"]
+        reachable = set()
+        pending = [following] if following is not None else []
+        while pending:
+            sid = pending.pop()
+            if sid in reachable or sid not in edges:
+                continue
+            reachable.add(sid)
+            pending.extend(edges[sid] - reachable)
+        for number, (slide, _) in enumerate(navigation, 1):
+            if slide["id"] in reachable:
+                continue
+            count += 1
+            if len(found) < MAX_FINDINGS:
+                found.append({
+                    **location({"slide_id": slide["id"], "slide_number": number, "where": "slide",
+                                "element_id": None, "hidden": slide["hidden"]}),
+                    "message": ("No authored route from the default show start reaches this slide. "
+                                "It may intentionally be a reference or presenter-only destination."
+                                if following is not None else
+                                "All slides are hidden; select a specific slide to start the show."),
+                })
     return {"findings": found, "scanned": scanned, "total": count, "truncated": limited or count > len(found)}
 
 

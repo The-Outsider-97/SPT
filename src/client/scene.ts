@@ -5,6 +5,7 @@ import { adjustFilter, blendOf, effectFilter, maskPath, paintServer, reflected, 
 
 export interface Bounds { x: number; y: number; width: number; height: number }
 export interface Style { [key: string]: any }
+export type ObjectAction = { slide_id: string; kind?: never } | { kind: "return"; slide_id?: never };
 export interface Command {
   id: string; kind: string; name?: string; bounds: Bounds; style: Style; payload: any;
   /** The visible share counted from the left and the top (negative: from the right or bottom), while an effect wipes. */
@@ -15,7 +16,7 @@ export interface Command {
   morph?: { mode: "geometry"|"hybrid"|"crossfade"; d?: string; reason?: string;
     labels?: { paragraphs: unknown[]; style: Style; opacity: number }[] };
   transform: { rotation: number; skew_x: number; skew_y: number; scale_x: number; scale_y: number };
-  accessibility: { alt_text?: string | null }; action?: { slide_id?: string } | null;
+  accessibility: { alt_text?: string | null }; action?: ObjectAction | null;
   /** Laid out by the server for a chart, diagram or connector: every screen, export and offline copy paints the same items. */
   drawing?: DrawItem[];
   /** The numbers behind a chart as rows, for screen readers and the data-table view. */
@@ -419,13 +420,13 @@ export function draw(scene: Scene, { selection, activate, gridStep }: DrawOption
       node.classList.add("show-link");
       node.setAttribute("role", "link");
       node.setAttribute("tabindex", "0");
-      node.setAttribute("aria-label", c.accessibility.alt_text || (c.kind === "text" && textOf(c.payload)) || c.name || "Go to linked slide");
+      node.setAttribute("aria-label", c.accessibility.alt_text || textOf(c.payload).trim() || (c.action.kind === "return" ? "Return to previous visit" : c.name || "Go to linked slide"));
       node.addEventListener("click", (e) => { e.stopPropagation(); activate(c.id); });
       node.addEventListener("keydown", (e) => {
         if (e.key !== "Enter" && e.key !== " ") return;
         e.preventDefault();
         e.stopPropagation();
-        activate(c.id);
+        if (!e.repeat) activate(c.id);
       });
     } else node.setAttribute("pointer-events", "none");
     layer.append(node);

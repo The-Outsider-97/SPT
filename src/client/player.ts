@@ -30,6 +30,8 @@ let timers: number[] = [];
 let playing: HTMLAudioElement[] = [];
 let music: HTMLAudioElement | null = null;
 const history: [number, number][] = [];
+let paintVersion = 0;
+const HISTORY_LIMIT = 1024; // same bound as native SlideShow
 
 /** The scene as it is after `index` samples of a segment. */
 function sceneAt(of: Page, segment: number, index: number): Scene {
@@ -62,11 +64,16 @@ function paint(scene: Scene, outgoing?: Scene, progress = 1): void {
   const { width: w, height: h } = scene.canvas;
   const box = `0 0 ${w} ${h}`;
   screen.setAttribute("viewBox", box);
-  const incoming = draw(scene, { activate: (id) => follow(id) });
+  const version = ++paintVersion;
+  const focused = (document.activeElement as SVGElement | null)?.dataset?.["object"];
+  const incoming = draw(scene, started && !ended ? { activate: (id) => {
+    if (version === paintVersion) follow(id, scene);
+  } } : {});
   const contents = s("svg", { attrs: { x: 0, y: 0, width: w, height: h, viewBox: box, overflow: "hidden" } });
   const { kind, direction } = deck.slides[page]!.transition;
   contents.append(...(outgoing && progress < 1 ? transitionFrame(incoming, draw(outgoing), kind, direction || "left", progress, w, h) : [incoming]));
   screen.replaceChildren(contents);
+  if (focused) screen.querySelector<SVGElement>(`[data-object="${CSS.escape(focused)}"][role=link]`)?.focus({ preventScroll: true });
 }
 /** Run the current segment from its start; `outgoing` is the slide being left, while its transition lasts. */
 function run(outgoing?: Scene, route?: FrameParts[]): void {
@@ -107,6 +114,7 @@ function visit(target: number): void {
   const outgoing = settled(deck.slides[page]!, part);
   const route=deck.slides[page].segments[part].routes?.[deck.slides[target].id];
   history.push([page, part]);
+  if (history.length > HISTORY_LIMIT) history.shift();
   page = target;
   part = 0;
   run(outgoing, route);
@@ -118,19 +126,23 @@ function next(): void {
   const target = deck.slides.findIndex((p, i) => i > page && !p.hidden);
   if (target >= 0) return visit(target);
   ended = true;
+  ++paintVersion;
   hush();
   music?.pause();
   screen.replaceChildren();
   $("where").textContent = "End of presentation";
 }
-function back(): void {
+function back(returnVisit = false): void {
   if (!started) return;
   const departing=deck.slides[page];
   let reverse=false;
   if (ended) ended = false;
-  else if (part > 0) part--;
+  else if (!returnVisit && part > 0) part--;
   else if (history.length) { [page, part] = history.pop()!; reverse=true; }
-  else return;
+  else {
+    if (returnVisit) $("where").textContent = "There is no previous slide visit to return to.";
+    return;
+  }
   hush();
   if (!muted) void music?.play().catch(() => {});
   const previous=deck.slides[page];
@@ -152,9 +164,15 @@ function back(): void {
   } else paint(settled(previous, part));
   $("where").textContent = `${page + 1} / ${deck.slides.length}`;
 }
-function follow(id: string): void {
-  const command = deck.slides[page]!.scene.commands.find((c) => c.id === id);
-  const target = deck.slides.findIndex((p) => p.id === command?.action?.slide_id);
+function follow(id: string, displayed: Scene): void {
+  if (!started || ended) return;
+  const command = displayed.commands.find((c) => c.id === id && c.action && (c.style.opacity ?? 1) > 0);
+  // A morph sample can contain outgoing objects. Only actions belonging to
+  // the current authored slide may navigate from it.
+  const authored = deck.slides[page]!.scene.commands.find((c) => c.id === id);
+  if (!command?.action || !authored?.action || command.action.kind !== authored.action.kind || command.action.slide_id !== authored.action.slide_id) return;
+  if (command.action.kind === "return") return back(true);
+  const target = deck.slides.findIndex((p) => p.id === command.action!.slide_id);
   if (target >= 0) visit(target);
 }
 function start(): void {

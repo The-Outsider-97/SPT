@@ -25,7 +25,7 @@ PPTX_TYPE = "application/vnd.openxmlformats-officedocument.presentationml.presen
 # id: (label, file ending, "pictures" if the editor has to draw the slides, what is not kept)
 FORMATS = {
     "spt": ("SLAI Presentation", ".spt", False, []),
-    "pdf": ("PDF", ".pdf", True, ["Animations, transitions and sound", "Selectable text: each page is a picture"]),
+    "pdf": ("PDF", ".pdf", True, ["Animations, transitions and sound", "Selectable text: each page is a picture", "Interactive slide navigation and visit-history returns"]),
     "pptx": (
         "PowerPoint",
         ".pptx",
@@ -37,6 +37,7 @@ FORMATS = {
             "Sound effects and background music",
             "Flip and Spin transitions",
             "Morph transitions use Fade. Object morphs retain the authored objects only.",
+            "SPT visit-history returns (ordinary supported slide links are preserved).",
         ],
     ),
     "web": (
@@ -45,8 +46,8 @@ FORMATS = {
         False,
         ["Editing: it is for watching", "Speaker notes are left out"],
     ),
-    "png": ("Pictures (PNG)", ".png", True, ["Animations, transitions and sound"]),
-    "md": ("Outline (text and notes)", ".md", False, ["Pictures, layout, animations and sound"]),
+    "png": ("Pictures (PNG)", ".png", True, ["Animations, transitions and sound", "Interactive slide navigation and visit-history returns"]),
+    "md": ("Outline (text and notes)", ".md", False, ["Pictures, layout, animations and sound", "Interactive slide navigation and visit-history returns"]),
 }
 _MODULES = (("spt:dom", "tools/web/src/dom.js"), ("spt:scene", "spt/src/client/scene.js"), ("spt:paint", "spt/src/client/paint.js"),
             ("spt:textmodel", "spt/src/client/textmodel.js"), ("spt:transitions", "spt/src/client/transitions.js"), ("spt:player", "spt/src/client/player.js"))
@@ -281,7 +282,7 @@ def show_data(document):
     # A click can branch from any completed segment, including a hidden slide.
     by_id = {page["id"]: page for page in slides}
     for i, page in enumerate(slides):
-        links = {c["action"]["slide_id"] for c in page["scene"]["commands"] if c.get("action")}
+        links = {c["action"]["slide_id"] for c in page["scene"]["commands"] if (c.get("action") or {}).get("slide_id")}
         following = next((p["id"] for p in slides[i+1:] if not p["hidden"]), None)
         targets = {k for k in links | {following} if k in by_id and by_id[k]["transition"]["kind"] == "morph"}
         if not targets:

@@ -32,6 +32,30 @@ const [url,root,stage]=process.argv.slice(2);
    await $("#canvas image").first().waitFor();
  };
  try {
+  if(stage==="history-web"){
+    await page.emulateMedia({reducedMotion:"reduce"});
+    await page.goto(require("node:url").pathToFileURL(path.join(root,"history.html")).href);
+    assert.equal(await $("#screen [role=link]").count(),0);
+    await click("start");
+    const open=()=>page.getByRole("link",{name:"Open shared detail",exact:true});
+    const back=()=>page.getByRole("link",{name:"Return to previous visit",exact:true});
+    await click("next");   // origin cue
+    await open().press("Enter");
+    await page.waitForFunction(()=>document.querySelector("#where").textContent==="3 / 4");
+    await click("next");   // detail cue; return must not merely step back a cue
+    await back().press("Enter");
+    await page.waitForFunction(()=>document.querySelector("#where").textContent==="1 / 4");
+    await click("next");   // restored origin cue means next goes to the second origin
+    await page.waitForFunction(()=>document.querySelector("#where").textContent==="2 / 4");
+    await open().click();
+    await back().click();
+    await page.waitForFunction(()=>document.querySelector("#where").textContent==="2 / 4");
+    await click("next");
+    await page.waitForFunction(()=>document.querySelector("#where").textContent==="4 / 4");
+    assert.deepEqual(errors,[]);
+    console.log("Offline history return, both origins, restored cue, keyboard and pointer passed");
+    return;
+  }
   if(stage==="web"){
     await page.goto(require("node:url").pathToFileURL(path.join(root,"courtyard.html")).href);
     const shot=async n=>{if(process.env.SPT_SCREENSHOT)await page.screenshot({path:process.env.SPT_SCREENSHOT.replace(".png","-"+n+".png")});};
@@ -244,6 +268,35 @@ const [url,root,stage]=process.argv.slice(2);
     await edit(()=>click("undo"));
     assert.equal((await state()).slides.length,2);
     console.log("Real privacy, scoped review, English correction, provenance, selective Reader import and undo passed");
+    return;
+  }
+  if(stage==="history-live"){
+    await click("present");
+    await page.waitForURL("**/present.html");
+    const open=()=>page.getByRole("link",{name:"Open shared detail",exact:true});
+    const back=()=>page.getByRole("link",{name:"Return to previous visit",exact:true});
+    const at=async (slide,cue)=>await page.waitForFunction(([s,c])=>
+      document.querySelector("#progress").textContent.startsWith("Slide "+s+" of 4 · Cue "+c+" of"),[slide,cue]);
+    await at(1,0);
+    await $('[data-control="next"]').click();
+    await at(1,1);
+    await open().press("Enter");
+    await at(3,0);
+    await $('[data-control="next"]').click();
+    await at(3,1);
+    await back().press("Enter");
+    await at(1,1);
+    await $('[data-control="next"]').click();
+    await at(2,0);
+    await open().click();
+    await at(3,0);
+    await back().click();
+    await at(2,0);
+    await $('[data-control="next"]').click();
+    await at(4,0);
+    assert.deepEqual(errors,[]);
+    await click("exit");
+    console.log("Native presenter history return and cue restoration passed");
     return;
   }
   if(stage==="show"){
