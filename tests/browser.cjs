@@ -32,6 +32,31 @@ const [url,root,stage]=process.argv.slice(2);
    await $("#canvas image").first().waitFor();
  };
  try {
+  if(stage==="layers-web" || stage==="layers-live"){
+    const live=stage==="layers-live";
+    if(live){await click("present");await page.waitForURL("**/present.html");}
+    else {await page.goto(require("node:url").pathToFileURL(path.join(root,"layers.html")).href);await click("start");}
+    const waitSlide=words=>page.waitForFunction(words=>document.querySelector("#screen").textContent.includes(words),words);
+    await waitSlide("First slide");
+    const layer=page.locator("#screen [data-superimposed-plane]");
+    await layer.waitFor();
+    assert.equal(await layer.locator("[data-object]").count(),3);
+    await layer.evaluate(n=>window.originalPlane=n);
+    const point=async(x,y)=>page.evaluate(([x,y])=>{const p=new DOMPoint(x,y).matrixTransform(document.querySelector("#screen").getScreenCTM());return{x:p.x,y:p.y};},[x,y]);
+    const clickPoint=async(x,y)=>{const p=await point(x,y);await page.mouse.click(p.x,p.y);};
+    await clickPoint(100,185);
+    await page.waitForTimeout(500);
+    assert.ok((await $("#screen").textContent()).includes("First slide"));
+    await clickPoint(350,185);
+    await waitSlide("Second slide");
+    assert.equal(await layer.evaluate(n=>n===window.originalPlane),true);
+    await page.getByRole("link",{name:"Open detail",exact:true}).press("Enter");
+    await waitSlide("Third slide");
+    assert.equal(await layer.locator("[data-object]").count(),3);
+    assert.deepEqual(errors,[]);
+    console.log(stage+" passed");
+    return;
+  }
   if(stage==="automatic-web" || stage==="automatic-live"){
     const live=stage==="automatic-live", feedback=live?"#endMessage":"#interactionFeedback";
     if(live){

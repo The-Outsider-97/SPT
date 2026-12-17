@@ -47,6 +47,23 @@ def morph_deck():
     return doc
 
 
+def layer_deck():
+    doc = SPTDocument.new("Persistent layer test")
+    first = doc.query_slides()[0]["id"]
+    second = doc.add_slide("Second")
+    third = doc.add_slide("Third")
+    for sid, words in ((first, "First slide"), (second, "Second slide"), (third, "Third slide")):
+        doc.add_text(sid, words, dict(x=55, y=30, width=500, height=70))
+    panel = doc.add_shape(first, dict(x=50, y=150, width=200, height=100), text="Persistent panel")
+    decoration = doc.add_shape(first, dict(x=300, y=150, width=200, height=100), text="Decoration")
+    link = doc.add_shape(first, dict(x=550, y=150, width=200, height=100), text="Open detail")
+    doc.apply([dict(op="set_object_action", element_id=link, action={"slide_id":third}),
+               dict(op="set_superimposed_layer", element_id=panel, mode="direct"),
+               dict(op="set_superimposed_layer", element_id=decoration, mode="click_through"),
+               dict(op="set_superimposed_layer", element_id=link, mode="direct")])
+    return doc
+
+
 def run(agents=False):
     with TemporaryDirectory() as tmp:
         root = Path(tmp)
@@ -96,6 +113,12 @@ def run(agents=False):
             (root/"automatic.html").write_bytes(share.build(deck,"web",options={},client_dir=app/"dist")[0])
             with serve(root/"automatic",deck) as url:
                 for stage in ("automatic-web","automatic-live"):
+                    subprocess.run(["node",script,url,str(root),stage],check=True,timeout=100)
+        if "superimposed-layers-v1" in FEATURES:
+            deck = layer_deck()
+            (root/"layers.html").write_bytes(share.build(deck,"web",options={},client_dir=app/"dist")[0])
+            with serve(root/"layers",deck) as url:
+                for stage in ("layers-web","layers-live"):
                     subprocess.run(["node",script,url,str(root),stage],check=True,timeout=100)
         for stage in ("show", "author", "restart", "web", "review"):
             deck = show if stage == "show" else review_deck() if stage == "review" else None
