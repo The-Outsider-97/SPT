@@ -206,14 +206,17 @@ export function slideList(editor: Editor, list: HTMLElement, copies: Clipboard) 
       previews.clear();
       previewRevision = signature();
     }
-    observer = new IntersectionObserver((entries) => {
+    const observedRevision = signature();
+    const observed = new IntersectionObserver((entries) => {
+      if (observedRevision !== signature() || observer !== observed) return;
       for (const entry of entries)
         if (entry.isIntersecting) {
-          observer!.unobserve(entry.target);
-          queue.push({node: entry.target as SVGSVGElement, revision: signature()});
+          observed.unobserve(entry.target);
+          queue.push({node: entry.target as SVGSVGElement, revision: observedRevision});
         }
       void load();
     });
+    observer = observed;
     const selected = editor.model.slide.id;
     const hadFocus = list.contains(document.activeElement);
     list.replaceChildren(...editor.model.slides.map((slide, i) => {
