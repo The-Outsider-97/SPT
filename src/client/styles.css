@@ -531,3 +531,16 @@ dialog.morph-editor {width:min(69rem,95vw);max-width:95vw;max-height:92vh;paddin
 .sorter-open[aria-current="true"] { border-color: var(--accent); background: var(--accent-soft); }
 .sorter-card .row { flex-wrap: wrap; }
 .sorter-card button:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
+
+/* Native section manager: bounded membership list and visible keyboard controls. */
+.section-tools { display:grid; gap:.55rem; min-width:0; }
+.section-tools > input { width:100%; box-sizing:border-box; }
+.section-assign, .section-actions { flex-wrap:wrap; }
+.section-records { display:grid; gap:.35rem; max-height:28vh; overflow:auto; padding:3px; }
+.section-records details { border:1px solid var(--e-line); border-radius:6px; padding:.45rem; }
+.section-records summary { cursor:pointer; font-weight:600; overflow-wrap:anywhere; }
+.section-actions { margin-top:.4rem; }
+.section-members { display:grid; gap:.2rem; max-height:28vh; overflow:auto; padding:3px; }
+.section-member { display:flex; align-items:center; gap:.55rem; padding:.3rem; min-height:32px; overflow-wrap:anywhere; }
+.section-member input { flex:none; }
+.section-tools :focus-visible { outline:2px solid currentColor; outline-offset:2px; }
