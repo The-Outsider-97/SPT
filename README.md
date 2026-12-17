@@ -6,9 +6,9 @@ Open, edit and present native `.spt` decks in a local browser. The app runs from
 
 Template examples: [Corporate Azure](examples/template-corporate-azure.spt) · [Creative Studio](examples/template-creative-studio.spt) · [Executive Red](examples/template-executive-red.spt) · [Organic Earth](examples/template-organic-earth.spt) · [Architectural Minimal](examples/template-architectural-minimal.spt) · [Made by a user: Harbour Studio](examples/template-user-made-harbour-studio.spt) (its template, as an editable file: [harbour-studio.template.spt](examples/harbour-studio.template.spt))
 
-### Declarative session interactions (paired development branch)
+### Declarative session interactions
 
-Create typed variables, dataset snapshots, conditional action sequences, reactive text and visibility, searchable navigation connections and isolated rehearsal. See [interaction authoring, examples and qualification status](docs/DECLARATIVE_INTERACTIONS.md). Requires the companion native `declarative-interactions-v1` feature.
+Create typed variables, dataset snapshots, conditional action sequences, reactive text and visibility, automatic lifecycle rules, a searchable thumbnail navigation graph and isolated rehearsal. See [interaction authoring, examples and qualification status](docs/DECLARATIVE_INTERACTIONS.md). Requires the paired SLAI native interaction features.
 
 ### Home, unfinished-work recovery and one motion model
 
