@@ -1,3 +1,4 @@
+import { changeCamera } from "./model3d.js";
 /** The show inside an exported web page. It draws with the editor's own scene and transition code; the movement was
  *  sampled when the page was made, so nothing here needs the deck format or a server. */
 import { s } from "./kit.js";
@@ -16,6 +17,19 @@ let part = 0;
 let ended = false;
 let muted = false;
 let started = false;
+let dynamicStart = performance.now(), slideStart = dynamicStart;
+const modelViews = new Map();
+const modelRuntime = {
+  time: (_, persistent) => (performance.now()-(persistent?dynamicStart:slideStart))/1000,
+  view: id => modelViews.get(id),
+  change: (id, gesture) => {
+    const config = deck.slides[page].scene.commands.find(c=>c.id===id)?.payload.view?.dynamic3d;
+    if(!config || !started || ended) return;
+    modelViews.set(id, changeCamera(modelViews.get(id)??config, gesture, config));
+  },
+  active: () => started && !ended,
+  reduced: () => matchMedia("(prefers-reduced-motion: reduce)").matches,
+};
 let animation = 0;
 let routeStart = 0;
 let timers = [];
@@ -89,14 +103,14 @@ function paint(scene, outgoing, progress = 1) {
     const box = `0 0 ${w} ${h}`;
     screen.setAttribute("viewBox", box);
     const version = ++paintVersion;
-    const incoming = draw(slidePlane(scene), started && !ended ? { activate: (id) => {
+    const incoming = draw(slidePlane(scene), started && !ended ? { model: modelRuntime, activate: (id) => {
             if (version === paintVersion)
                 follow(id, scene);
         } } : {});
     const contents = s("svg", { attrs: { x: 0, y: 0, width: w, height: h, viewBox: box, overflow: "hidden" } });
     const { kind, direction } = deck.slides[page].transition;
     contents.append(...(outgoing && progress < 1 ? transitionFrame(incoming, draw(slidePlane(outgoing)), kind, direction || "left", progress, w, h) : [incoming]));
-    const overlays = layerPlane(screen, scene, started && !ended ? activateLayer : undefined);
+    const overlays = layerPlane(screen, scene, started && !ended ? activateLayer : undefined, started && !ended ? modelRuntime : undefined);
     replaceShowFrame(screen, contents, ...(overlays ? [overlays] : []));
 }
 /** Run the current segment from its start; `outgoing` is the slide being left, while its transition lasts. */
@@ -154,6 +168,7 @@ function visit(target) {
     if (history.length > HISTORY_LIMIT)
         history.shift();
     page = target;
+  slideStart = performance.now();
     part = completedCue = 0;
     automatic("slide_enter");
     run(outgoing, route);
@@ -189,7 +204,7 @@ function back(returnVisit = false) {
     if (ended) { ended = false; completedCue = part; automatic("slide_enter"); }
     else if (!returnVisit && part > 0) { part--; completedCue = part; }
     else if (history.length) {
-        automatic("slide_leave"); [page, part] = history.pop();
+        automatic("slide_leave"); [page, part] = history.pop(); slideStart = performance.now();
         completedCue = part; automatic("slide_enter"); reverse = true;
     }
     else {
@@ -272,6 +287,7 @@ function start() {
     if (started)
         return;
     started = true;
+  dynamicStart = slideStart = performance.now(); modelViews.clear();
     $("start").hidden = true;
     if (deck.music && deck.assets[deck.music.asset_id]) {
         music = new Audio(deck.assets[deck.music.asset_id]);

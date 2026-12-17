@@ -1,3 +1,4 @@
+import type { ModelRuntime, ModelGesture, CameraView } from "./model3d.js";
 /** The presenter console and the audience window. Both poll the show that the local process is running. */
 import { ApiError, applyAppearance, createClient, normaliseAppearance, s, type Appearance } from "./kit.js";
 import { draw, notesOf, guardShowPointer, slidePlane, layerPlane, replaceShowFrame, setAssetSource, type Scene } from "./scene.js";
@@ -5,6 +6,7 @@ import { transitionFrame } from "./transitions.js";
 
 interface Cue { key: string; asset_id: string; volume: number; age: number }
 interface Frame {
+  dynamic_time?: number; slide_time?: number; model_views?: Record<string,CameraView>; reduced_motion?: boolean;
   interaction_error?: string; feedback?: string; session_values?: Record<string, string | number | boolean>; session_names?: Record<string,string>;
   music?: { asset_id: string; volume: number; loop: boolean } | null; sounds?: Cue[];
   idle?: boolean; show_id?: string; sequence: number; moving?: boolean; ended?: boolean; blank?: boolean; paused?: boolean;
@@ -30,6 +32,14 @@ const screen = document.getElementById("screen") as unknown as SVGSVGElement;
 const showSlides = $<HTMLSelectElement>("showSlides");
 const view = audience ? "audience" : "presenter";
 let state: Frame | null = null;
+let modelSample = performance.now();
+const modelRuntime: ModelRuntime = {
+  time: (_, persistent) => (persistent ? state?.dynamic_time ?? 0 : state?.slide_time ?? 0) + (state && !state.paused && !state.blank && !state.ended && !state.idle ? (performance.now()-modelSample)/1000 : 0),
+  view: id => state?.model_views?.[id],
+  change: (id, gesture) => control("model_view", {id, ...gesture}),
+  active: () => !!state && !state.blank && !state.ended && !state.idle,
+  reduced: () => Boolean(state?.reduced_motion) || matchMedia("(prefers-reduced-motion: reduce)").matches,
+};
 let timer: number | undefined;
 let epoch = 0;
 let acting = false;
@@ -93,6 +103,7 @@ const report = (e: unknown) => { $(audience ? "endMessage" : "showStatus").textC
 
 function paint(frame: Frame): void {
   state = frame;
+  modelSample = performance.now();
   if (frame.idle) {
     hear(frame);
     replaceShowFrame(screen);
@@ -121,12 +132,12 @@ function paint(frame: Frame): void {
   const box = `0 0 ${w} ${ht}`;
   screen.setAttribute("viewBox", box);
   const contents = s("svg", { attrs: { x: 0, y: 0, width: w, height: ht, viewBox: box, overflow: "hidden" } });
-  const incoming = draw(slidePlane(frame.scene), { activate: (id) => void control("activate", id) });
+  const incoming = draw(slidePlane(frame.scene), { activate: (id) => void control("activate", id), model: modelRuntime });
   if (frame.transition) {
     const { kind, direction, progress } = frame.transition;
     contents.append(...transitionFrame(incoming, draw(slidePlane(frame.outgoing)), kind, direction, progress, w, ht));
   } else contents.append(incoming);
-  const overlays = layerPlane(screen, frame.scene, id => void control("activate", id));
+  const overlays = layerPlane(screen, frame.scene, id => void control("activate", id), modelRuntime);
   replaceShowFrame(screen, contents, ...(overlays ? [overlays] : []));
 }
 function schedule(): void {
@@ -147,7 +158,7 @@ async function poll(): Promise<void> {
     if (epoch === current) schedule();
   }
 }
-async function control(action: string, target?: string): Promise<void> {
+async function control(action: string, target?: string | ({id:string} & ModelGesture)): Promise<void> {
   if (acting || !state?.show_id) return;
   acting = true;
   ++epoch;

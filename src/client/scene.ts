@@ -1,3 +1,4 @@
+import { mountModel, type ModelRuntime } from "./model3d.js";
 /** Both screens draw the same compiled native scene. Document strings become text nodes, never markup. */
 import { h, s } from "./kit.js";
 import { boundaries, listLabels, safeLink } from "./textmodel.js";
@@ -92,7 +93,7 @@ function promptLayer(c: Command): SVGElement {
   return s("g", { attrs: { class: "placeholder-prompt", "pointer-events": "none" } }, frame, text);
 }
 
-export interface DrawOptions { selection?: Set<string>; activate?: (id: string) => void; gridStep?: number; background?: boolean }
+export interface DrawOptions { selection?: Set<string>; activate?: (id: string) => void; gridStep?: number; background?: boolean; model?: ModelRuntime }
 
 export const textOf = (payload: any): string =>
   (payload.paragraphs || []).map((p: any) => (p.runs || []).map((r: any) => r.text || "").join("")).join("\n");
@@ -256,9 +257,10 @@ function textContent(c: Command): SVGElement {
     s("g", { attrs: { opacity: i ? fade.mix : 1-fade.mix } }, textLayer(c, { ...c.style, font_family }))));
 }
 
-function content(c: Command): SVGElement {
+function content(c: Command, model?: ModelRuntime): SVGElement {
   const { width, height } = c.bounds;
   const { payload, style } = c;
+  if (c.kind === "sgeo" && payload.view?.dynamic3d && /^sha256-[a-f0-9]{64}$/.test(payload.asset_id)) return foreignBox(width, height, mountModel(c.id, assetSource(payload.asset_id).replace("/images/", "/models/"), payload.view.dynamic3d, width, height, c.accessibility.alt_text || c.name || "3D model", Boolean(c.superimposed), model));
   if (c.morph?.d) {
     const path = s("path", {attrs:{d:c.morph.d, "fill-rule":"evenodd", "data-morph":c.morph.mode,
       fill:color(style.fill,"none"), stroke:color(style.stroke,"none"), "stroke-width":style.stroke_width ?? 1}});
@@ -350,9 +352,9 @@ export function tableNode(c: Command): HTMLElement {
 }
 
 /** An object's content with its opacity, cut to the revealed part. */
-function body(c: Command): SVGElement {
+function body(c: Command, model?: ModelRuntime): SVGElement {
   const opacity = Number.isFinite(c.style["opacity"]) ? Math.min(1, Math.max(0, c.style["opacity"])) : 1;
-  let inner = content(c);
+  let inner = content(c, model);
   if (c.reveal) {
     const part = (share: number, size: number): [number, number] => [share < 0 ? size * (1 + share) : 0, size * Math.min(1, Math.abs(share))];
     const [x, width] = part(c.reveal[0], c.bounds.width), [y, height] = part(c.reveal[1], c.bounds.height);
@@ -394,7 +396,7 @@ export function guardShowPointer(root: Element): () => void {
   const listeners = new AbortController();
   const capture = {capture: true, signal: listeners.signal};
   const targetId = (target: EventTarget | null): string | null => {
-    const node = target instanceof Element ? target.closest(".show-link[data-object],.show-layer[data-object]") : null;
+    const node = target instanceof Element ? target.closest(".show-link[data-object],.show-layer[data-object],.show-model[data-object]") : null;
     return node && root.contains(node) ? node.getAttribute("data-object") : null;
   };
   let press: {pointer: number; x: number; y: number; target: string | null;
@@ -437,13 +439,13 @@ const planeKeys = new WeakMap<SVGGElement, string>();
 export function slidePlane(scene: Scene): Scene {
   return {...scene, commands: scene.commands.filter(c => !c.superimposed)};
 }
-export function layerPlane(screen: SVGSVGElement, scene: Scene, activate?: (id:string)=>void): SVGGElement | null {
+export function layerPlane(screen: SVGSVGElement, scene: Scene, activate?: (id:string)=>void, model?: ModelRuntime): SVGGElement | null {
   const commands = scene.commands.filter(c => c.superimposed);
   if (!commands.length) return null;
-  const key = JSON.stringify([Boolean(activate), commands]);
+  const key = JSON.stringify([Boolean(activate), Boolean(model), commands]);
   const prior = screen.querySelector<SVGGElement>(":scope > [data-superimposed-plane]");
   if (prior && planeKeys.get(prior) === key) return prior;
-  const plane = draw({...scene, commands}, {background:false, activate});
+  const plane = draw({...scene, commands}, {background:false, activate, model});
   plane.setAttribute("data-superimposed-plane", "");
   planeKeys.set(plane,key);
   return plane;
@@ -467,7 +469,7 @@ export function replaceShowFrame(screen: SVGSVGElement, ...children: Node[]): vo
   (next ?? screen).focus({preventScroll: true});
 }
 
-export function draw(scene: Scene, { selection, activate, gridStep, background = true }: DrawOptions = {}): SVGGElement {
+export function draw(scene: Scene, { selection, activate, gridStep, background = true, model }: DrawOptions = {}): SVGGElement {
   const { width: cw, height: ch } = scene.canvas;
   const layer = s("g");
   if (background) layer.append(s("rect", { attrs: { width: cw, height: ch, fill: color(scene.background.fill, "#ffffff") } }));
@@ -491,7 +493,7 @@ export function draw(scene: Scene, { selection, activate, gridStep, background =
     const opacity = Number.isFinite(c.style["opacity"]) ? c.style["opacity"] : 1;
     const node = s("g", { attrs: { transform: place(c, c.bounds), "data-object": c.id } },
       s("rect", { attrs: { width, height, fill: "transparent" } }),
-      body(c));
+      body(c, model));
     if (c.morph?.d) {
       node.setAttribute("role","img");
       node.setAttribute("aria-label",c.accessibility.alt_text || (c.kind==="text" && textOf(c.payload)) || c.name || "Morphing object");
@@ -504,6 +506,9 @@ export function draw(scene: Scene, { selection, activate, gridStep, background =
     if (selection) {
       node.classList.add("object-hit");
       if (selection.has(c.id)) node.append(s("rect", { attrs: { width, height, class: "selection" } }));
+    } else if (model && c.kind === "sgeo" && c.payload.view?.dynamic3d && opacity > 0) {
+      node.classList.add("show-model");
+      node.addEventListener("click", e => e.stopPropagation());
     } else if (activate && c.superimposed?.mode !== "click_through" && c.action && (c.action.kind !== "sequence" || c.action.trigger === "activate") && opacity > 0) {
       node.classList.add("show-link");
       node.setAttribute("role", c.action.kind === "sequence" ? "button" : "link");
