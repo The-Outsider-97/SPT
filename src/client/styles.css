@@ -544,3 +544,7 @@ dialog.morph-editor {width:min(69rem,95vw);max-width:95vw;max-height:92vh;paddin
 .section-member { display:flex; align-items:center; gap:.55rem; padding:.3rem; min-height:32px; overflow-wrap:anywhere; }
 .section-member input { flex:none; }
 .section-tools :focus-visible { outline:2px solid currentColor; outline-offset:2px; }
+
+.format-actions { flex-wrap:wrap; margin:.4rem .3rem; }
+.format-choice { display:flex; align-items:center; gap:.55rem; min-height:32px; }
+.format-choice input { flex:none; }
