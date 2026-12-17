@@ -197,7 +197,7 @@ def gate_python(quick):
     with tempfile.TemporaryDirectory() as scratch:
         record = Path(scratch) / "junit.xml"
         args = [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-c", os.devnull, "--rootdir=tests/presentation_formats",
-                "--confcutdir=tests/presentation_formats", "-rs", f"--junitxml={record}", *PYTEST]
+                "--confcutdir=tests/presentation_formats", "-rsfE", f"--junitxml={record}", *PYTEST]
         if quick:
             args += ["-k", "not browser and not Browser"]
         code, text, seconds = run(args, env={"PYTHONPATH": os.pathsep.join([str(ROOT), str(ROOT / "tests" / "presentation_formats")])})
@@ -214,10 +214,16 @@ def gate_python(quick):
     return status, detail + ("\n" + "\n".join(failures) if failures else ""), {"command": args[1:], "counts": counts, "deselected_by_filter": deselected}
 
 
+def node_skips(text):
+    """Lines of the Node suite's output that report a skipped stage. The suite prints a total (``# skipped 0``); a zero is not a skip."""
+    return [line for line in text.splitlines()
+            if re.search(r"\bSKIPPED\b", line) or re.search(r"#\s*skipped\s+[1-9]\d*", line, re.I) or re.search(r"^\s*(?:skip|skipping)\b", line, re.I)]
+
+
 def gate_node():
     command = [sys.executable, "applications/spt/tests/browser.py"]
     code, text, seconds = run(command, env={"PYTHONPATH": str(ROOT)})
-    skips = [line for line in text.splitlines() if re.search(r"\bSKIPPED\b", line, re.I)]
+    skips = node_skips(text)
     stages = [line for line in text.splitlines() if line.rstrip().endswith("passed")]
     status = "failed" if code else "incomplete" if skips or not stages else "passed"
     detail = "\n".join(text.splitlines()[-6:] + skips) + f"\n({seconds} s, {len(stages)} stage summaries ending in passed)"

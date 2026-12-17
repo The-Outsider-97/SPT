@@ -126,3 +126,10 @@ def test_the_pair_gate_passes_here_and_fails_when_the_contract_does_not_hold(mon
     monkeypatch.setattr(compat, "OPERATIONS", frozenset({"definitely_not_an_operation"}))
     status, detail = release_check.gate_pair()
     assert status == "failed" and "definitely_not_an_operation" in detail
+
+
+def test_a_node_total_of_zero_skips_is_not_a_skip_but_a_real_skip_still_is():
+    assert release_check.node_skips("20 stages passed\n# tests 20\n# skipped 0\n# fail 0") == []
+    assert release_check.node_skips("# skipped 2") == ["# skipped 2"]
+    assert release_check.node_skips("SKIPPED native section coverage: missing feature") != []
+    assert release_check.node_skips("skip: no Chromium here") != []
