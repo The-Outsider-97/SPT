@@ -206,6 +206,19 @@ function render(mesh, canvas, v, view, angle, selected) {
         renderer = new Renderer();
     return renderer.draw(mesh, canvas, v, view, angle, selected);
 }
+/** Hit-test the actual opaque fragments of the rendered model, not its rectangular viewport.
+ * Loading and failed views consume input so an unavailable asset cannot trigger an unintended slide advance. */
+export function modelViewportHit(canvas,x,y) {
+  if(canvas.dataset.modelReady!=="true")return true;
+  const fo=canvas.closest("foreignObject"), matrix=fo?.getScreenCTM(), rect=canvas.getBoundingClientRect();
+  try{
+    const point=matrix?new DOMPoint(x,y).matrixTransform(matrix.inverse()):null;
+    const nx=point&&fo?(point.x-fo.x.baseVal.value)/fo.width.baseVal.value:(x-rect.left)/rect.width;
+    const ny=point&&fo?(point.y-fo.y.baseVal.value)/fo.height.baseVal.value:(y-rect.top)/rect.height;
+    if(!Number.isFinite(nx)||!Number.isFinite(ny)||nx<0||nx>=1||ny<0||ny>=1)return false;
+    return (canvas.getContext("2d")?.getImageData(Math.floor(nx*canvas.width),Math.floor(ny*canvas.height),1,1).data[3]??255)>0;
+  }catch{return true;}
+}
 export function pickPart(mesh, mvp, x, y) {
     const ray = rayThrough(mvp, x, y);
     if (!ray)
@@ -330,7 +343,7 @@ export function mountModel(id, url, config, width, height, description, persiste
         canvas.addEventListener("pointercancel", e => finish(e, true));
         canvas.addEventListener("lostpointercapture", e => finish(e, true));
         canvas.addEventListener("click", e => { e.preventDefault(); e.stopPropagation(); });
-        canvas.addEventListener("wheel", e => { e.preventDefault(); e.stopPropagation(); commit({ zoom: e.deltaY < 0 ? 1.12 : 1 / 1.12 }); }, { passive: false });
+        canvas.addEventListener("wheel", e => { if(!modelViewportHit(canvas,e.clientX,e.clientY))return; e.preventDefault(); e.stopPropagation(); commit({ zoom: e.deltaY < 0 ? 1.12 : 1 / 1.12 }); }, { passive: false });
         canvas.addEventListener("keydown", e => { const gestures = { ArrowLeft: { yaw: -10 }, ArrowRight: { yaw: 10 }, ArrowUp: { pitch: 10 }, ArrowDown: { pitch: -10 }, "+": { zoom: 1.12 }, "=": { zoom: 1.12 }, "-": { zoom: 1 / 1.12 }, Home: { reset: true } }; const g = gestures[e.key]; if (!g)
             return; e.preventDefault(); e.stopPropagation(); commit(g); });
     }

@@ -1,4 +1,4 @@
-import { mountModel } from "./model3d.js";
+import { modelViewportHit, mountModel } from "./model3d.js";
 /** Both screens draw the same compiled native scene. Document strings become text nodes, never markup. */
 import { h, s } from "./kit.js";
 import { boundaries, listLabels, safeLink } from "./textmodel.js";
@@ -389,53 +389,62 @@ export function resizeNode(node, command, bounds) {
  * activating another object or advancing the slide. Keyboard activation is
  * independent of pointer gestures. */
 export function guardShowPointer(root) {
-    const doc = root.ownerDocument;
-    const listeners = new AbortController();
-    const capture = { capture: true, signal: listeners.signal };
-    const targetId = (target) => {
-        const node = target instanceof Element ? target.closest(".show-link[data-object],.show-layer[data-object],.show-model[data-object]") : null;
-        return node && root.contains(node) ? node.getAttribute("data-object") : null;
-    };
-    let press = null;
-    const moved = (e) => {
-        if (press && e.pointerId === press.pointer && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 8)
-            press.canceled = true;
-    };
-    doc.addEventListener("pointerdown", e => {
-        if (!e.isPrimary) {
-            if (press && !press.released)
-                press.canceled = true;
-            return;
-        }
-        press = e.button === 0 && e.target instanceof Node && root.contains(e.target)
-            ? { pointer: e.pointerId, x: e.clientX, y: e.clientY, target: targetId(e.target), released: false, releaseTarget: null, canceled: false }
-            : null;
-    }, capture);
-    doc.addEventListener("pointermove", moved, capture);
-    doc.addEventListener("pointerup", e => {
-        if (!press || e.pointerId !== press.pointer)
-            return;
-        moved(e);
-        press.released = true;
-        press.releaseTarget = targetId(e.target);
-        if (!(e.target instanceof Node) || !root.contains(e.target))
-            press.canceled = true;
-    }, capture);
-    doc.addEventListener("pointercancel", e => {
-        if (press && e.pointerId === press.pointer)
-            press.canceled = true;
-    }, capture);
-    root.addEventListener("click", e => {
-        if (!(e instanceof MouseEvent) || e.detail === 0 || !press)
-            return;
-        const origin = press;
-        press = null;
-        if (origin.canceled || !origin.released || origin.target !== origin.releaseTarget || origin.target !== targetId(e.target)) {
-            e.preventDefault();
-            e.stopImmediatePropagation();
-        }
-    }, capture);
-    return () => { listeners.abort(); press = null; };
+  const doc = root.ownerDocument;
+  const listeners = new AbortController();
+  const capture = {capture: true, signal: listeners.signal};
+  const object = (target) => {
+    const node=target instanceof Element?target.closest(".show-link[data-object],.show-layer[data-object],.show-model[data-object]"):null;
+    return node && root.contains(node)?node:null;
+  };
+  const id = (target)=>object(target)?.getAttribute("data-object")??null;
+  const misses = (target,x,y)=>{
+    const model=object(target);
+    if(!model?.classList.contains("show-model"))return false;
+    const canvas=model.querySelector("canvas[data-model-viewport]");
+    return !!canvas&&!modelViewportHit(canvas,x,y);
+  };
+  const route = (target,x,y)=>{
+    if(!misses(target,x,y))return target instanceof Element&&root.contains(target)?target:root;
+    for(const element of doc.elementsFromPoint(x,y)){
+      if(root.contains(element)&&!misses(element,x,y))return element;
+    }
+    return root;
+  };
+  let press=null;
+  const moved=(e)=>{
+    if(press&&e.pointerId===press.pointer&&Math.hypot(e.clientX-press.x,e.clientY-press.y)>8)press.canceled=true;
+  };
+  doc.addEventListener("pointerdown",e=>{
+    if(!e.isPrimary){if(press&&!press.released)press.canceled=true;return;}
+    if(e.button!==0||!(e.target instanceof Node)||!root.contains(e.target)){press=null;return;}
+    const through=misses(e.target,e.clientX,e.clientY),target=route(e.target,e.clientX,e.clientY);
+    press={pointer:e.pointerId,x:e.clientX,y:e.clientY,target:id(target),released:false,releaseTarget:null,canceled:false,through};
+    // Do not let a transparent viewport start a camera drag.
+    if(through)e.stopPropagation();
+  },capture);
+  doc.addEventListener("pointermove",moved,capture);
+  doc.addEventListener("pointerup",e=>{
+    if(!press||e.pointerId!==press.pointer)return;
+    moved(e);press.released=true;
+    press.releaseTarget=id(route(e.target,e.clientX,e.clientY));
+    if(!(e.target instanceof Node)||!root.contains(e.target))press.canceled=true;
+    if(press.through)e.stopPropagation();
+  },capture);
+  doc.addEventListener("pointercancel",e=>{if(press&&e.pointerId===press.pointer)press.canceled=true;},capture);
+  root.addEventListener("click",e=>{
+    if(!(e instanceof MouseEvent)||e.detail===0||!press)return;
+    const origin=press;press=null;
+    const target=route(e.target,e.clientX,e.clientY);
+    if(origin.canceled||!origin.released||origin.target!==origin.releaseTarget||origin.target!==id(target)){
+      e.preventDefault();e.stopImmediatePropagation();return;
+    }
+    if(origin.through&&target!==e.target){
+      e.preventDefault();e.stopImmediatePropagation();
+      // Route one resolved click, never a camera gesture or an activation through a different target.
+      target.dispatchEvent(new MouseEvent("click",{bubbles:true,cancelable:true,clientX:e.clientX,clientY:e.clientY,detail:0}));
+    }
+  },capture);
+  return ()=>listeners.abort();
 }
 
 /** Render static layers outside slide transitions and retain identical DOM. */
