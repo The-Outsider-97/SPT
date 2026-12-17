@@ -1,5 +1,6 @@
 /** What the editor's modules share: the shape of the server's state and the handful of actions they all use. */
 import type { createClient } from "./kit.js";
+import type { Binding, Variable } from "./interaction-runtime.js";
 import type { Scene, ObjectAction } from "./scene.js";
 import type { Margins, Guide, Snapping } from "./snap.js";
 
@@ -30,7 +31,7 @@ export interface Item {
   /** Hidden only while editing (the Layers panel's pencil); shows and exports still draw it. */
   edit_hidden?: boolean; transform?: { rotation: number; skew_x: number; skew_y: number; scale_x: number; scale_y: number };
   bounds: { x: number; y: number; width: number; height: number };
-  accessibility: { alt_text?: string | null }; action?: ObjectAction | null;
+  accessibility: { alt_text?: string | null }; action?: ObjectAction | null; session_binding?: Binding;
   /** Set on an object that fills one of its layout's placeholders. */
   placeholder?: { id: string; role: string };
 }
@@ -44,6 +45,7 @@ export interface Slide extends SlideRef {
   layout_id?: string; elements: Item[]; object_ids: string[]; timeline: { tracks: Track[] };
 }
 export interface State {
+  session_variables?: Variable[];
   guides: Guide[]; tab: import("./tabs.js").Tab;
   generation: string; revision: number; title: string; slides: SlideRef[]; history: { undo: boolean; redo: boolean };
   music: Music | null; sounds: Record<string, string>; margins: Margins | null;

@@ -472,6 +472,10 @@
             <summary data-glyph="layout" data-ico="r-sections">Slide</summary>
             <div class="rbody"><label class="field">Slide title<input id="slideTitle" data-edit type="text" required maxlength="250"></label></div>
           </details>
+          <details class="rsec" id="interactionWorkspace" hidden>
+            <summary>Interaction</summary>
+            <div class="rbody"><button class="btn small" type="button" id="interactionVariables">Session variables…</button><button class="btn small" type="button" id="interactionGraph">Navigation graph…</button><button class="btn small" type="button" id="interactionRehearse">Rehearse interactions…</button></div>
+          </details>
           <details class="rsec" id="objectsSection" open>
             <summary data-glyph="copy" data-ico="r-layers">Objects <span id="count" class="muted"></span></summary>
             <div class="rbody">
@@ -544,6 +548,7 @@
                 <div class="row"><button class="btn small" type="button" id="motionPathField">Motion path…</button></div>
                 <label class="field">Alt text<input id="altText" data-edit type="text"></label>
                 <label class="field">On activation<select id="linkTarget" data-edit></select></label>
+                <button class="btn small" type="button" id="interactionEdit" hidden>Edit interaction…</button>
                 <label class="switch"><input id="objectLock" data-edit type="checkbox"> <span>Lock object</span></label>
               </div>
             </div>

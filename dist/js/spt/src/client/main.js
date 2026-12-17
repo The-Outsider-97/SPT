@@ -16,6 +16,7 @@ import { uploads, accept } from "./uploads.js";
 import { ApiError, DEFAULT_APPEARANCE, appearanceControls, applyAppearance, createClient, h, labelled, mountIcons, normaliseAppearance, openDialog, openMenu, queryString, ribbonTabs, saveBlob, sidePanel, themeToggle, } from "./kit.js";
 import { assistant } from "./assistant.js";
 import { smart } from "./smart.js";
+import { interactionTools } from "./interaction-tools.js";
 import { clipboard } from "./clipboard.js";
 import { cropping } from "./crop.js";
 import { canGroup, canUngroup, readGroups } from "./groups.js";
@@ -41,6 +42,7 @@ const drafts = new Set();
 let model;
 let appearance = { ...DEFAULT_APPEARANCE };
 let historyReturn = false;
+let declarativeInteractions = false;
 let pending = 0;
 let chain = Promise.resolve();
 let navigating = false;
@@ -133,7 +135,7 @@ function render(next) {
     $("sizeLabel").textContent = `${canvas.width} × ${canvas.height} pt`;
     surface.style.setProperty("--ratio", String(canvas.width / canvas.height));
     const link = select("linkTarget").value;
-    select("linkTarget").replaceChildren(new Option("No link", ""), ...(historyReturn ? [new Option("Return to previous visit", "@return")] : []), ...listLabels());
+    select("linkTarget").replaceChildren(new Option("No link", ""), ...(historyReturn ? [new Option("Return to previous visit", "@return")] : []), ...(declarativeInteractions ? [Object.assign(new Option("Ordered interaction (edit below)", "@sequence"), {disabled:true})] : []), ...listLabels());
     if (drafts.has("linkTarget"))
         select("linkTarget").value = link;
     paintSelection();
@@ -169,6 +171,7 @@ function paintSelection() {
     keys.changed();
     button("cropImage").disabled = !crop.target();
     button("motionPath").disabled = !paths.target();
+    button("interactionEdit").disabled = !o || o.locked || o.kind === "group" || Boolean(o.placeholder);
     if (!o) {
         void dataTools.panel();
         return;
@@ -203,7 +206,7 @@ function paintSelection() {
     // Growing is for a text box; a shape keeps its own shape.
     for (const option of select("text_fit").querySelectorAll('option[value="grow"]'))
         option.hidden = option.disabled = o.kind !== "text";
-    field("linkTarget", o.action?.kind === "return" ? "@return" : o.action?.slide_id || "");
+    field("linkTarget", o.action?.kind === "return" ? "@return" : o.action?.kind === "sequence" ? "@sequence" : o.action?.slide_id || "");
     field("altText", o.accessibility.alt_text || "");
 }
 /* ------------------------------------------------------------------ edits */
@@ -276,7 +279,7 @@ function draftOperations() {
             updates["locked"] = input("objectLock").checked;
         if (drafts.has("linkTarget")) {
             const target = select("linkTarget").value;
-            ops.push(target === "@return" && historyReturn ? { op: "set_object_action", element_id: o.id, action: { kind: "return" } } : { op: "set_slide_link", element_id: o.id, target_slide_id: target || null });
+            if (target !== "@sequence") ops.push(target === "@return" && historyReturn ? { op: "set_object_action", element_id: o.id, action: { kind: "return" } } : { op: "set_slide_link", element_id: o.id, target_slide_id: target || null });
         }
         if (Object.keys(updates).length)
             ops.push({ op: "update_element", element_id: o.id, updates, unlock: o.locked && updates["locked"] === false });
@@ -491,6 +494,8 @@ const editor = {
     templatesChanged: () => tpl.picked(),
     get draft() { return log; },
 };
+const interactions = interactionTools(editor);
+for (const [id, open] of [["interactionVariables",interactions.variables],["interactionEdit",interactions.action],["interactionGraph",interactions.graph],["interactionRehearse",interactions.rehearse]]) button(id).onclick = () => void open().catch(e=>message(friendly(e),true));
 const journal = recovery(editor, (state, note) => tabs.adopt(state, note), () => drafts.size > 0 || Boolean(inline) || log.count() > 0, state => tabs.update(state), () => pending + log.count());
 const log = draftLog(editor, { recovered: (note) => { journal.note("Draft recovered"); message(note); }, changed: markDirty, homeOpen: () => homePage.visible() });
 const assets = uploads(editor, finishTools);
@@ -869,6 +874,9 @@ $("themeSlot").replaceWith(theme.el);
 async function start() {
     const config = await api.get("/config");
     historyReturn = config.history_return === true;
+    declarativeInteractions = config.declarative_interactions === true;
+    $("interactionWorkspace").hidden = !declarativeInteractions;
+    button("interactionEdit").hidden = !declarativeInteractions;
     effects.setUp(config.effects);
     audio.setUp(config.sounds);
     shares.setUp(config.formats);

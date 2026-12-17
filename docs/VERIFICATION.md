@@ -952,3 +952,8 @@ loading). The warmed document workflow took 0.5 s for a three-section document. 
 - `tests/presentation_formats/test_spt_datasets.py`
 - `tests/presentation_formats/test_spt_smart_browser.py`
 - `src/utils/presentation_formats/README.md`
+
+
+## Declarative session interactions · 17 December 2026
+
+See [the current qualification ledger and reproduction commands](DECLARATIVE_INTERACTIONS.md#qualification). The earlier results in this document do not qualify this new feature. The paired application and release build remain untested.

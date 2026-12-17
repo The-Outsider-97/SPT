@@ -32,6 +32,34 @@ const [url,root,stage]=process.argv.slice(2);
    await $("#canvas image").first().waitFor();
  };
  try {
+  if(stage==="quiz-web" || stage==="scenario-web"){
+    await page.emulateMedia({reducedMotion:"reduce"});
+    await page.goto(require("node:url").pathToFileURL(path.join(root,stage.replace("-web",".html"))).href);
+    await click("start");
+    const activate=name=>page.getByRole("link",{name,exact:true}).press("Enter");
+    if(stage==="quiz-web"){
+      await activate("See explanation");
+      await page.waitForFunction(()=>document.querySelector("#interactionFeedback").textContent==="Answer first.");
+      await activate("Mutable default");
+      await page.waitForFunction(()=>document.querySelector("#interactionFeedback").textContent==="Try again.");
+      await activate("Dataset snapshot");
+      await page.waitForFunction(()=>document.querySelector("#screen").textContent.includes("Answer recorded."));
+      await activate("Dataset snapshot");
+      await page.waitForFunction(()=>document.querySelector("#interactionFeedback").textContent==="Already answered.");
+      await activate("See explanation");
+      await page.waitForFunction(()=>document.querySelector("#screen").textContent.includes("Why a snapshot?"));
+      await activate("Return to question");
+      await page.waitForFunction(()=>document.querySelector("#screen").textContent.includes("Answer recorded."));
+    }else{
+      await activate("0%");
+      await page.waitForFunction(()=>[...document.querySelectorAll("#screen [data-object]")].some(n=>n.textContent.trim()==="40")&&[...document.querySelectorAll("#screen [data-object]")].some(n=>n.textContent.trim()==="80"));
+      await activate("100%");
+      await page.waitForFunction(()=>[...document.querySelectorAll("#screen [data-object]")].some(n=>n.textContent.trim()==="90")&&[...document.querySelectorAll("#screen [data-object]")].some(n=>n.textContent.trim()==="60"));
+    }
+    assert.deepEqual(errors,[]);
+    console.log(stage+" passed");
+    return;
+  }
   if(stage==="history-web"){
     await page.emulateMedia({reducedMotion:"reduce"});
     await page.goto(require("node:url").pathToFileURL(path.join(root,"history.html")).href);

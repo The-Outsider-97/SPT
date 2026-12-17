@@ -170,6 +170,7 @@ class Deck:
             "music": doc.music,
             "margins": doc.margins,
             "guides": doc.guides,
+            "session_variables": getattr(doc, "session_variables", []),
             "tab": self.summary(),
             "sounds": doc.sounds(),
             "shapeHandles": shape_handles(doc, selected),

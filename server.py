@@ -109,3 +109,5 @@ from .api.playback import (
     frame,
     control,
 )
+
+from .api.interactions import interaction_graph, interaction_validate, interaction_simulate
