@@ -32,9 +32,40 @@ const [url,root,stage]=process.argv.slice(2);
    await $("#canvas image").first().waitFor();
  };
  try {
+  if(stage==="dynamic-web" || stage==="dynamic-live"){
+    const live=stage==="dynamic-live";
+    if(live){
+      await page.goto(url);
+      if(await $("#home").isVisible())await click("homeBtn");
+      await click("present");await page.waitForURL("**/present.html");
+    }else{
+      await page.goto(require("node:url").pathToFileURL(path.join(root,"dynamic.html")).href);
+      await click("start");
+    }
+    const model=$("#screen canvas[data-model-viewport]");
+    await model.waitFor();
+    await page.waitForFunction(()=>document.querySelector("#screen canvas[data-model-viewport]")?.dataset.modelReady==="true",{},{timeout:20000});
+    const pixels=()=>model.evaluate(c=>c.toDataURL());
+    const alpha=await model.evaluate(c=>{const a=c.getContext("2d").getImageData(0,0,c.width,c.height).data;let filled=0;for(let i=3;i<a.length;i+=4)if(a[i])filled++;return [filled,c.width*c.height];});
+    assert.ok(alpha[0]>0 && alpha[0]<alpha[1],"Expected rendered geometry with transparent background");
+    const before=await pixels();
+    await page.waitForTimeout(1000);
+    assert.notEqual(await pixels(),before,"Auto-rotation must change real rendered pixels");
+    await model.evaluate(c=>window.originalViewport=c);
+    await model.press("ArrowRight");
+    await page.waitForTimeout(500);
+    assert.ok((await $("#screen").textContent()).includes("First slide"));
+    const next=()=>live?$('[data-control="next"]').click():click("next");
+    await next();
+    await page.waitForFunction(()=>document.querySelector("#screen").textContent.includes("Second slide"));
+    assert.equal(await model.evaluate(c=>c===window.originalViewport),true,"Persistent model retains viewport identity");
+    assert.deepEqual(errors,[]);
+    console.log(stage+" passed: actual GPU pixels, auto-rotation, keyboard isolation and persistent viewport");
+    return;
+  }
   if(stage==="layers-web" || stage==="layers-live"){
     const live=stage==="layers-live";
-    if(live){await click("present");await page.waitForURL("**/present.html");}
+    if(live){await page.goto(url);if(await $("#home").isVisible())await click("homeBtn");await click("present");await page.waitForURL("**/present.html");}
     else {await page.goto(require("node:url").pathToFileURL(path.join(root,"layers.html")).href);await click("start");}
     const waitSlide=words=>page.waitForFunction(words=>document.querySelector("#screen").textContent.includes(words),words);
     await waitSlide("First slide");
@@ -60,6 +91,7 @@ const [url,root,stage]=process.argv.slice(2);
   if(stage==="automatic-web" || stage==="automatic-live"){
     const live=stage==="automatic-live", feedback=live?"#endMessage":"#interactionFeedback";
     if(live){
+      await page.goto(url);if(await $("#home").isVisible())await click("homeBtn");
       await click("present");
       await page.waitForURL("**/present.html");
     }else{
