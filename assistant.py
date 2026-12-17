@@ -85,7 +85,9 @@ class Assistant:
         for key, spec in self.hub.specs.items():
             rows.append({"key": key, "label": spec.label, "purpose": spec.purpose, "present": self.hub.present(key)})
         return {"agents": rows, "document_types": list(DOCUMENT_TYPES), "health": self.hub.health(),
-                "writer": writer_present(self.proofreader_module)}
+                "writer": writer_present(self.proofreader_module),
+                "execution_policy": {"mode": "local", "governed": False,
+                                     "reason": "A detected provider or communication observer is not a qualified governance boundary."}}
 
     # ------------------------------------------------------------------------------------------- Reader Agent
     def read_document(self, name, raw):
@@ -337,7 +339,7 @@ class Assistant:
         agent = self.hub.require("provenance")
         return agent, agent.audit_ledger(self.data_dir / "agent_changes.jsonl")
 
-    def record(self, kind, agent_id, document_id, before, after, payload):
+    def record(self, kind, agent_id, document_id, before, after, payload, *, event_id=None):
         """Note a change made from an agent's proposal. The change has happened either way, so a failure is reported, not raised."""
         try:
             with self.lock:
@@ -345,7 +347,7 @@ class Assistant:
                 with self.hub.timed("Provenance Agent", "record_audit_event"):
                     outcome = agent.record_audit_event(
                         ledger,
-                        event_id=token_hex(16),
+                        event_id=event_id or token_hex(16),
                         kind=kind,
                         actor={"id": agent_id, "type": "system" if agent_id == "slai.writer" else "ai"},
                         subject={"deck": document_id},
