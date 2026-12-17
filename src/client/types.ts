@@ -1,5 +1,6 @@
 /** What the editor's modules share: the shape of the server's state and the handful of actions they all use. */
 import type { createClient } from "./kit.js";
+import type { SectionRef } from "./section-plan.js";
 import type { Binding, Variable } from "./interaction-runtime.js";
 import type { Scene, ObjectAction } from "./scene.js";
 import type { Margins, Guide, Snapping } from "./snap.js";
@@ -45,6 +46,8 @@ export interface Slide extends SlideRef {
   layout_id?: string; elements: Item[]; object_ids: string[]; timeline: { tracks: Track[] };
 }
 export interface State {
+  sections?: SectionRef[] | null;
+  read_only?: boolean;
   session_variables?: Variable[];
   dynamic_models?: boolean;
   superimposed_layers?: {element_id:string; mode:"direct"|"click_through"; slide_ids:string[]|null}[] | null;
