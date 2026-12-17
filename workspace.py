@@ -71,6 +71,14 @@ class Workspace:
                   saved REAL NOT NULL, PRIMARY KEY(session,key));
                 CREATE TABLE IF NOT EXISTS recents(
                   document TEXT PRIMARY KEY, title TEXT NOT NULL, name TEXT NOT NULL, opened REAL NOT NULL, saved REAL NOT NULL);
+                CREATE TABLE IF NOT EXISTS assistant_intents(
+                  id TEXT PRIMARY KEY, document TEXT NOT NULL, generation TEXT NOT NULL,
+                  revision INTEGER NOT NULL, kind TEXT NOT NULL, proposal_digest TEXT NOT NULL,
+                  operation_digest TEXT NOT NULL, actor TEXT NOT NULL, created REAL NOT NULL,
+                  status TEXT NOT NULL CHECK(status IN ('pending','applied','rejected')),
+                  after_revision INTEGER);
+                CREATE INDEX IF NOT EXISTS assistant_intents_document
+                  ON assistant_intents(document, created);
                 CREATE TABLE IF NOT EXISTS favorites(
                   document TEXT PRIMARY KEY, title TEXT NOT NULL, name TEXT NOT NULL, pinned REAL NOT NULL, position INTEGER NOT NULL);
             """)
@@ -190,6 +198,31 @@ class Workspace:
                 yield db
         finally:
             db.close()
+
+    def assistant_intent(self, event, document, generation, revision, kind, proposal_digest, operation_digest, actor):
+        """Persist the authorized intent before mutating a deck; no content or credentials."""
+        with self.db() as db:
+            db.execute(
+                "INSERT INTO assistant_intents VALUES (?,?,?,?,?,?,?,?,?,'pending',NULL)",
+                (event, document, generation, revision, kind, proposal_digest, operation_digest, actor, time.time()),
+            )
+
+    def assistant_outcome(self, event, status, after=None):
+        if status not in {"applied", "rejected"}:
+            raise ValueError("Invalid assistant outcome.")
+        with self.db() as db:
+            changed = db.execute(
+                "UPDATE assistant_intents SET status=?, after_revision=? WHERE id=? AND status='pending'",
+                (status, after, event),
+            ).rowcount
+            if changed != 1:
+                raise Conflict("The assistant audit intent was already resolved.")
+
+    def assistant_history(self, document):
+        with self.db() as db:
+            return [dict(row) for row in db.execute(
+                "SELECT * FROM assistant_intents WHERE document=? ORDER BY created DESC LIMIT 50", (document,)
+            )]
 
     def layout(self, value=None, transfers=()):
         with self.db() as db:

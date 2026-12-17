@@ -300,3 +300,8 @@ See [verification, export limitations and implementation details](VERIFICATION.m
 4. In **Objects**, the top row is the front. Drag a row above or below another to reorder, or onto a group to move it in. Alt+Up and Alt+Down also move. Rows have **Shown** (on the slide), **Edit** (hide only while editing; the object still shows in the show and exports) and **Lock**; they appear when you hover a row. F2 renames. **Isolate** dims everything except your selection while you work.
 5. Groups are one level deep: a group cannot go inside another group. Template artwork is listed apart and is changed in Templates.
 6. In PowerPoint exports, blend modes and picture saturation are not carried; the export says so.
+
+
+### Local Assistant approval and history
+
+In the Assistant, inspect proposed changes and apply only the desired suggestions within 15 minutes. Edits or reopening a deck invalidate earlier proposals. The status view distinguishes local operation from unqualified governed execution. At most four provider requests may be admitted (one executing, up to three waiting); a busy response is explicit. The history view separates the local audit intent from the Provenance Agent ledger. A pending intent is unresolved and must not be automatically repeated; applied refers to a native transaction, not a saved file. A temporary workspace does not preserve the local journal on restart. Rebuild the browser client with `npm run build` from the SPT directory when updating from source.

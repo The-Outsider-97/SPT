@@ -9,10 +9,12 @@ interface Outline { id: string; name: string; slides: Planned[]; truncated: bool
 interface Status {
   agents: { label: string; purpose: string; present: boolean }[];
   writer: boolean;
+  execution_policy?: { mode: string; governed: boolean; reason: string };
   health: { calls: number; basis: string; operations: { agent: string; operation: string; calls: number; failures: number; mean_ms?: number }[] };
 }
 interface Entry { revision?: { before: number; after: number }; at: number; kind: string; agent: string; detail: { source?: string; slides?: number; corrections?: number; language?: string; scope?: string; providers?: string[] } }
-interface Audit { recorded: boolean; mirrored?: boolean; reason?: string }
+interface Audit { recorded: boolean; mirrored?: boolean; reason?: string; local?: "applied" | "pending"; event_id?: string }
+interface Intent { id: string; kind: string; actor: string; revision: number; after_revision: number | null; created: number; status: "pending" | "applied" | "rejected" }
 type Applied = State & { audit: Audit; corrected?: number };
 
 const AGENTS: Record<string, string> = { "slai.reader_agent": "Reader Agent", "slai.language_agent": "Language Agent", "slai.writer": "SLAI Writer" };
@@ -120,8 +122,11 @@ export function assistant(editor: Editor, parts: Parts) {
       const next = await editor.api.post<Applied>(path, { ...editor.version(), slide: editor.model.slide.id, ...body });
       if (path === "/assistant/outline/apply") editor.select([]);
       editor.render(next);
-      const warning = !next.audit.recorded ? "Change record unavailable. " + next.audit.reason
-        : next.audit.mirrored === false ? "Recorded locally. " + next.audit.reason : "";
+      const warning = [
+        next.audit.local === "pending" ? "Local audit intent is unresolved; inspect Assistant history." : "",
+        !next.audit.recorded ? "Provenance record unavailable. " + (next.audit.reason || "")
+          : next.audit.mirrored === false ? "Provenance mirror unavailable. " + (next.audit.reason || "") : "",
+      ].filter(Boolean).join(" ");
       editor.message(done(next) + (warning ? " · " + warning : ""), !!warning);
       ok = true;
     });
@@ -129,8 +134,9 @@ export function assistant(editor: Editor, parts: Parts) {
   }
 
   function status(): Promise<void> {
-    return ask("Reading agent activity.", () => editor.api.get<Status>("/assistant"), ({ agents, health, writer }) => show(
+    return ask("Reading agent activity.", () => editor.api.get<Status>("/assistant"), ({ agents, health, writer, execution_policy }) => show(
       h("p", { class: "assist-head", text: "Agent activity" }),
+      execution_policy && !execution_policy.governed ? note("Local Assistant mode. Governed agent execution is not qualified. " + execution_policy.reason, true) : null,
       note(health.calls + " calls recorded. Counts cover " + health.basis + "."),
       ...health.operations.map(op => h("div", {}, h("strong", { text: op.agent + " · " + op.operation }),
         note(op.calls + " calls · " + op.failures + " failed" + (op.mean_ms === undefined ? "" : " · average " + Math.round(op.mean_ms) + " ms")))),
@@ -145,21 +151,34 @@ export function assistant(editor: Editor, parts: Parts) {
 
   /* --------------------------------------------------------------------------------------------- Provenance Agent */
   function history(): Promise<void> {
-    return ask("Reading the record.",
-      () => editor.api.get<{ intact: boolean; records: Entry[] }>("/assistant/history"),
-      ({ intact, records }) => show(
-        h("p", { class: "assist-head", text: "Changes made from agent proposals" }),
-        note(intact ? "The record is intact." : "The record has been altered or damaged since it was written.", !intact),
-        !intact ? note("Unverified entries are hidden.") : records.length
-          ? h("ul", { class: "assist-list" }, ...records.map((r) =>
-            h("li", {},
-              h("strong", { text: AGENTS[r.agent] || r.agent }),
-              r.revision ? note("Revision " + r.revision.before + " → " + r.revision.after) : null,
-              h("p", { text: r.kind === "slides.imported" ? `Added ${r.detail.slides} slides from ${r.detail.source}` : `Corrected ${r.detail.corrections} in the text` }),
-              r.detail.providers ? note([r.detail.scope, r.detail.language, ...r.detail.providers].join(" · ")) : null,
-              h("p", { class: "muted", text: new Date(r.at * 1000).toLocaleString() }))))
-          : note("No agent has changed this deck yet."),
-      ));
+    return ask("Reading the record.", async () => {
+      const local = await editor.api.get<{ durable: boolean; records: Intent[] }>("/assistant/local-history");
+      try {
+        const provenance = await editor.api.get<{ intact: boolean; records: Entry[] }>("/assistant/history");
+        return { local, provenance, error: "" };
+      } catch (e) {
+        return { local, provenance: null, error: reasonOf(e) };
+      }
+    }, ({ local, provenance, error }) => show(
+      h("p", { class: "assist-head", text: "Local assistant audit intents" }),
+      note(local.durable ? "Local workspace record. Applied does not mean the deck has been saved."
+        : "Temporary workspace; these records do not survive restart.", !local.durable),
+      local.records.length ? h("ul", { class: "assist-list" }, ...local.records.map(r =>
+        h("li", {}, h("strong", { text: AGENTS[r.actor] || r.actor }),
+          note(r.status === "pending" ? "Outcome unresolved — never replay automatically." :
+            r.status === "rejected" ? "Native operation rejected." : "Native transaction applied.", r.status === "pending"),
+          note("Revision " + r.revision + (r.after_revision === null ? "" : " → " + r.after_revision)),
+          note(new Date(r.created * 1000).toLocaleString())))) : note("No local assistant intents."),
+      h("p", { class: "assist-head", text: "Provenance Agent history" }),
+      !provenance ? note("Provenance unavailable. " + error, true) :
+        note(provenance.intact ? "The provenance record is intact." : "The provenance record has been altered or damaged.", !provenance.intact),
+      provenance?.intact && provenance.records.length ? h("ul", { class: "assist-list" }, ...provenance.records.map(r =>
+        h("li", {}, h("strong", { text: AGENTS[r.agent] || r.agent }),
+          r.revision ? note("Revision " + r.revision.before + " → " + r.revision.after) : null,
+          h("p", { text: r.kind === "slides.imported" ? `Added ${r.detail.slides} slides from ${r.detail.source}` : `Corrected ${r.detail.corrections} in the text` }),
+          r.detail.providers ? note([r.detail.scope, r.detail.language, ...r.detail.providers].join(" · ")) : null,
+          note(new Date(r.at * 1000).toLocaleString())))) : null,
+    ));
   }
 
   function reset(): void {

@@ -26,6 +26,7 @@ interface Report {
 interface Checks {
   findings: (Place & { kind?: string; severity?: string; message?: string })[];
   scanned: number; total: number; truncated: boolean;
+  coverage?: { scope: string; submitted_blocks: Record<string, number>; uninspected: string[]; complete: boolean };
 }
 interface Fix { id: string; replacement: string }
 interface Target { slide: string; scope: string; element_ids: string[]; language: string }
@@ -78,7 +79,10 @@ function findings(editor: Editor, target: HTMLElement, result: Checks, privacy: 
     note(privacy ? "Scanned " + scanned + " of " + total + " text blocks." : "SPT checked " + scanned + (scanned === 1 ? " slide." : " slides.")),
     truncated ? note("Results are incomplete. Review a smaller scope to check the rest.", true) : null,
     severity.options.length > 2 ? severity : null, list,
-    privacy ? note("Includes hidden content within scope. Pictures and embedded files are not read. Some personal data can be missed.") : null);
+    privacy ? note("Includes hidden content within scope. Some personal data can be missed; this is not export clearance.") : null,
+    privacy && result.coverage ? note("Submitted categories: " + Object.entries(result.coverage.submitted_blocks)
+      .map(([field, count]) => field.replace(/_/g, " ") + " (" + count + ")").join(", ")) : null,
+    privacy && result.coverage ? note("Not inspected: " + result.coverage.uninspected.join("; ") + ".", true) : null);
 }
 
 function suggestions(editor: Editor, target: HTMLElement, report: Report, ignored: Set<string>, rerun: () => void, correct: (fixes: Fix[]) => void): void {

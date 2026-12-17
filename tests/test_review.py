@@ -370,3 +370,100 @@ def test_provenance_mirror_failure_is_distinct_from_corrupt_ledger(tmp_path):
     assert agent.recorded["revision"] == {"before": 1, "after": 2}
     assert "tset" not in str(agent.recorded)
     assert server.history(app, request(app)) == {"intact": False, "records": []}
+
+
+def test_expired_or_tampered_proposal_cannot_mutate(monkeypatch):
+    app = studio(SPTDocument.new("tset"))
+    report = server.proofread(app, request(app))
+    row = app.proposals["language", report["report_id"]]
+    monkeypatch.setattr(server, "monotonic", lambda: row["expires"] + 1)
+    with pytest.raises(Conflict):
+        correct(app, report, *report["issues"])
+    assert app.document.title == "tset" and app.document.revision == 1
+    monkeypatch.undo()
+    report = server.proofread(app, request(app))
+    app.proposals["language", report["report_id"]]["issues"][0]["suggestions"] = ["other"]
+    with pytest.raises(Conflict):
+        correct(app, report, *report["issues"])
+    assert app.document.revision == 1
+
+
+def test_audit_intent_required_before_native_mutation(monkeypatch):
+    import sqlite3
+    app = studio(SPTDocument.new("tset"))
+    report = server.proofread(app, request(app))
+
+    def fail(*args):
+        raise sqlite3.OperationalError("disk unavailable")
+
+    monkeypatch.setattr(app.store, "assistant_intent", fail)
+    with pytest.raises(BadRequest, match="audit intent"):
+        correct(app, report, *report["issues"])
+    assert app.document.title == "tset" and app.document.revision == 1
+    assert not app.store.assistant_history(app.document.document_id)
+
+
+def test_local_audit_records_exact_approval_without_raw_content():
+    app = studio(SPTDocument.new("tset"))
+    report = server.proofread(app, request(app))
+    state = correct(app, report, *report["issues"])
+    rows = app.store.assistant_history(app.document.document_id)
+    assert len(rows) == 1 and rows[0]["status"] == "applied"
+    assert rows[0]["id"] == state["audit"]["event_id"]
+    assert rows[0]["revision"] == 1 and rows[0]["after_revision"] == 2
+    assert len(rows[0]["proposal_digest"]) == len(rows[0]["operation_digest"]) == 64
+    assert "tset" not in str(rows) and "test checker" not in str(rows)
+    with pytest.raises(Conflict):
+        correct(app, report, *report["issues"])
+    assert len(app.store.assistant_history(app.document.document_id)) == 1
+
+
+def test_unresolved_intent_is_not_reported_as_finalized(monkeypatch):
+    import sqlite3
+    app = studio(SPTDocument.new("tset"))
+    report = server.proofread(app, request(app))
+
+    def fail(*args):
+        raise sqlite3.OperationalError("disk unavailable")
+
+    monkeypatch.setattr(app.store, "assistant_outcome", fail)
+    state = correct(app, report, *report["issues"])
+    assert state["audit"]["local"] == "pending"
+    assert app.document.title == "test"
+    assert app.store.assistant_history(app.document.document_id)[0]["status"] == "pending"
+
+
+def test_assistant_admission_is_bounded_and_releases_after_exception():
+    assistant = Assistant()
+    for _ in range(4):
+        assert assistant._admission.acquire(blocking=False)
+    try:
+        with pytest.raises(BadRequest, match="busy"):
+            with assistant._admitted():
+                pytest.fail("A fifth request cannot enter")
+    finally:
+        for _ in range(4):
+            assistant._admission.release()
+    with pytest.raises(ValueError):
+        with assistant._admitted():
+            raise ValueError("provider failed")
+    with assistant._admitted():
+        pass
+
+
+def test_privacy_chart_data_is_scoped_and_coverage_never_certifies_export():
+    app = privacy_app(Scan())
+    doc = app.document
+    sid = doc.query_slides()[0]["id"]
+    obj = doc.add_chart(sid, [dict(name="Revenue", values=[12345678, 42])], BOX,
+                        categories=["One", "Two"], alt_text="Data")
+    data = request(app, scope="selection", slide=sid, element_ids=[obj])
+    report = server.privacy(app, data)
+    coverage = report["coverage"]
+    assert coverage["scope"] == "selection" and not coverage["complete"]
+    assert coverage["submitted_blocks"]["chart_value"] == 2
+    assert "notes" not in coverage["submitted_blocks"] and "comment" not in coverage["submitted_blocks"]
+    assert "embedded file contents" in coverage["uninspected"]
+    assert "12345678" not in str(report)
+    assert all(item["element_id"] == obj for item in deck_texts(
+        doc, privacy=True, scope=Scope.parse(data.json())))
