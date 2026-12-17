@@ -42,6 +42,7 @@ SPECS = (
 PROOFREADER = "applications.slai_writer.proofing"
 DOCUMENT_TYPES = (".docx", ".pdf", ".md", ".txt", ".html")
 LANGUAGES = ("en", "nl")
+MAX_QUEUE_WAIT = 30.0  # seconds waiting for the provider lock, not an inference deadline
 KINDS = {
     "email": "Email address",
     "phone": "Phone number",
@@ -82,13 +83,24 @@ class Assistant:
         self._proofreader = None
 
     @contextmanager
-    def _admitted(self):
-        """Bound provider work without holding a deck lock. No cancellation claim."""
+    def _admitted(self, revalidate=None):
+        """Bound admission and reject obsolete requests before starting provider work.
+
+        The caller must not hold a deck lock while waiting here. Revalidation may
+        briefly acquire that lock after admission; no provider runs under it.
+        An already-running opaque provider is not interrupted by this boundary.
+        """
         if not self._admission.acquire(blocking=False):
             raise BadRequest("The Assistant is busy. Try again after a current check finishes.")
         try:
-            with self.lock:
+            if not self.lock.acquire(timeout=MAX_QUEUE_WAIT):
+                raise BadRequest("The Assistant queue timed out. Run the check again.")
+            try:
+                if revalidate is not None:
+                    revalidate()
                 yield
+            finally:
+                self.lock.release()
         finally:
             self._admission.release()
 
@@ -103,17 +115,19 @@ class Assistant:
                                      "reason": "A detected provider or communication observer is not a qualified governance boundary."}}
 
     # ------------------------------------------------------------------------------------------- Reader Agent
-    def read_document(self, name, raw):
+    def read_document(self, name, raw, *, revalidate=None):
         name = PurePosixPath(str(name).replace("\\", "/")).name
         suffix = Path(name).suffix.lower()
         if suffix not in DOCUMENT_TYPES:
             raise BadRequest("Choose a Word (.docx), PDF, Markdown, text or HTML file.")
         if not raw:
             raise BadRequest("That file is empty.")
-        with self._admitted(), TemporaryDirectory(prefix="spt-read-") as folder:
+        with self._admitted(revalidate), TemporaryDirectory(prefix="spt-read-") as folder:
             path = Path(folder) / ("document" + suffix)
             path.write_bytes(raw)
             agent = self.hub.require("reader")
+            if revalidate is not None:
+                revalidate()
             with self.hub.timed("Reader Agent", "parse") as call:
                 answer = agent.perform_task(
                     {
@@ -127,8 +141,12 @@ class Assistant:
                 if not isinstance(answer, dict) or answer.get("status") not in {"ok", "partial"}:
                     raise BadRequest("The Reader Agent could not parse that document.")
                 call["request_id"] = answer.get("request_id")
-                documents = (answer.get("payload") or {}).get("documents") or []
-                content = documents[0].get("content") if documents else None
+                payload = answer.get("payload")
+                documents = payload.get("documents") if isinstance(payload, dict) else None
+                if (not isinstance(documents, list) or len(documents) != 1
+                        or not isinstance(documents[0], dict)):
+                    raise BadRequest("The Reader Agent returned an invalid single-document result.")
+                content = documents[0].get("content")
                 call["ok"] = isinstance(content, str) and bool(content.strip())
         if not isinstance(content, str) or not content.strip():
             raise BadRequest(
@@ -201,14 +219,18 @@ class Assistant:
                     )
         return found
 
-    def _english(self, blocks, ignore):
+    def _english(self, blocks, ignore, revalidate=None):
         """Use the installed SLAI providers directly when the optional Writer package is absent."""
         providers, reasons, findings = [], [], []
         ignored = {word.casefold() for word in ignore}
         try:
             checker = self.hub.require("spelling")
+            if revalidate is not None:
+                revalidate()
             with self.hub.timed("Language Agent", "spelling"):
                 for key, text, _ in blocks:
+                    if revalidate is not None:
+                        revalidate()
                     for check in checker.check_text(text, auto_correct=False).checks:
                         word = check.original
                         if (check.is_correct or not check.checkable or not check.span or not word.isalpha()
@@ -227,6 +249,8 @@ class Assistant:
         except DependencyMissing as exc:
             reasons.append(exc.message)
         try:
+            if revalidate is not None:
+                revalidate()
             for issue in self._grammar([(key, text) for key, text, _ in blocks]):
                 key, start, end = issue["block"], issue["start"], issue["end"]
                 findings.append(dict(block=key, start=start, end=end, text=blocks[int(key)][1][start:end],
@@ -238,19 +262,19 @@ class Assistant:
             raise DependencyMissing("No English checking provider could load", details={"reason": ". ".join(reasons)})
         return findings[:MAX_FINDINGS], providers, reasons, len(findings) >= MAX_FINDINGS, []
 
-    def proofread(self, texts, revision, *, root, language="en", ignore=(), proposal=None):
+    def proofread(self, texts, revision, *, root, language="en", ignore=(), proposal=None, revalidate=None):
         if language not in LANGUAGES:
             raise BadRequest("Proofreading is available for English and Dutch.")
         blocks = [(str(i), item["text"], "heading" if item["where"] in {"title", "deck"} else "paragraph")
                   for i, item in enumerate(texts)]
         if not blocks:
             raise BadRequest("There is no text in this scope to proofread.")
-        with self._admitted():
+        with self._admitted(revalidate):
             checker = self._writer_proofreader(root)
             if checker is None:
                 if language != "en":
                     raise DependencyMissing("Dutch proofreading needs SLAI Writer in applications/slai_writer.")
-                raw, providers, reasons, truncated, skipped = self._english(blocks, ignore)
+                raw, providers, reasons, truncated, skipped = self._english(blocks, ignore, revalidate)
             else:
                 reasons = []
                 if language == "en":
@@ -258,6 +282,8 @@ class Assistant:
                         self.hub.require("spelling")
                     except DependencyMissing as exc:
                         reasons.append(f"{exc.message}.")
+                if revalidate is not None:
+                    revalidate()
                 with self.hub.timed("SLAI Writer", "proofread") as call:
                     result = checker.check(blocks, language=language, kinds=("spelling", "grammar"), known_words=ignore)
                     call["ok"] = getattr(result, "available", True)
@@ -303,15 +329,17 @@ class Assistant:
         }
 
     # ------------------------------------------------------------------------------------------ Privacy Agent
-    def privacy(self, texts):
+    def privacy(self, texts, *, revalidate=None):
         """Respect DataID's collection and result limits. Never echo excerpts of private text."""
         findings, seen, scanned, limited = [], set(), 0, False
-        with self._admitted():
+        with self._admitted(revalidate):
             detector = self.hub.require("privacy").data_id
             batch = min(128, getattr(detector, "max_collection_items", 128))
             if batch < 1:
                 raise BadRequest("The Privacy Agent cannot scan any entries with its current limits.")
             for offset in range(0, len(texts), batch):
+                if revalidate is not None:
+                    revalidate()
                 payload = {f"k{i}": texts[i]["text"] for i in range(offset, min(offset + batch, len(texts)))}
                 with self.hub.timed("Privacy Agent", "identify_entities") as call:
                     result = detector.identify_entities(payload)
