@@ -1,6 +1,5 @@
 /** The slide itself: pick objects (or drag a box round several), drag to move them, pull a handle to resize them,
  *  right-click for the object menu. A group is picked as one; double-click reaches a single object inside it. */
-import type { Clipboard } from "./clipboard.js";
 import { openMenu, s } from "./kit.js";
 import { localPoint, pixel } from "./mode.js";
 import { resizeNode, type Bounds, type Command, type Crop } from "./scene.js";
@@ -8,7 +7,7 @@ import { atPoint, outline, union, type Axis } from "./snap.js";
 import type { Editor, Item, Op } from "./types.js";
 
 export interface StageOptions {
-  copies: Clipboard;
+  commands: { execute(id: string): boolean; reason(id: string): string | undefined };
   addEffectTo(): void;
   editText(): void;
   activeScene(): Editor["model"]["scene"];
@@ -21,7 +20,6 @@ export interface StageOptions {
   addGuide(axis:Axis, at:number): void;
   /** Take the pointer for a margin line under it. */
   grabLine(e: PointerEvent): boolean;
-  grouping: { can(): boolean; canUndo(): boolean; group(): void; ungroup(): void };
 }
 type Box = Item["bounds"];
 interface Move { kind: "move"; pointer: number; start: DOMPoint; id: string; ids: string[]; nodes: [Element, string | null][]; dx: number; dy: number; free: boolean; resolved?: {dx:number;dy:number}; started: boolean; again: boolean }
@@ -489,36 +487,42 @@ export function stage(editor: Editor, options: StageOptions) {
       editor.select(mates(id));
       editor.paintSelection();
     }
-    const { copies } = options, objects = editor.chosen(), none = !objects.length, locked = objects.some((o) => o.locked);
-    const clip = editor.model.clipboard, slide = editor.model.slide;
-    const arrange = (mode: string) => void editor.edit([{ op: "arrange_elements", slide_id: slide.id, element_ids: [...editor.selection], mode }]);
+    const objects = editor.chosen(), none = !objects.length, locked = objects.some((o) => o.locked);
+    const clip = editor.model.clipboard;
+    const command = (id: string, label: string, icon: string, danger = false) => {
+      const reason = options.commands.reason(id);
+      return { label, icon, danger, disabled: !!reason, title: reason, run: () => options.commands.execute(id) };
+    };
     const at = e.clientX || e.clientY ? { x: e.clientX, y: e.clientY } : undefined;
     const where = point(e);   // on the slide, for a new text box
     openMenu(surface as unknown as HTMLElement, [
-      { label: "Cut", icon: "cut", disabled: none || locked, run: () => void copies.copyObjects(true) },
-      { label: "Copy", icon: "copy", disabled: none, run: () => void copies.copyObjects() },
-      { label: clip?.kind === "slide" ? "Paste slide after" : "Paste", icon: "paste", disabled: !clip, run: () => void copies.paste() },
-      { label: "Duplicate", icon: "duplicate", disabled: none, run: () => void copies.duplicateObjects() },
+      command("cutObjects", "Cut", "cut"),
+      command("copyObjects", "Copy", "copy"),
+      command("paste", clip?.kind === "slide" ? "Paste slide after" : "Paste", "paste"),
+      command("duplicateObjects", "Duplicate", "duplicate"),
+      command("copyFormat", "Copy formatting", "copy"),
+      command("applyFormat", "Apply formatting", "paste"),
       "separator",
       { label: "Horizontal guide here", run: () => options.addGuide("y",where.y) },
       { label: "Vertical guide here", run: () => options.addGuide("x",where.x) },
       { label: "Text box", icon: "edit", run: () => void editor.addTextBox({ x: where.x, y: where.y }) },
-      { label: "Select all", icon: "grid", disabled: !slide.elements.length, run: () => { editor.select(slide.object_ids); editor.paintSelection(); } },
-      ...(objects.length === 1 && ["text", "shape"].includes(objects[0]!.kind) ? [{ label: "Edit text", icon: "edit", disabled: locked, run: options.editText }] : []),
-      ...(objects.length === 1 && objects[0]!.kind === "image" ? [{ label: "Crop picture", icon: "edit", disabled: locked, run: options.cropPicture }] : []),
+      command("selectAll", "Select all visible objects", "grid"),
+      ...(objects.length === 1 && ["text", "shape"].includes(objects[0]!.kind) ? [command("editSelectedText", "Edit text", "edit")] : []),
+      ...(objects.length === 1 && objects[0]!.kind === "image" ? [command("cropImage", "Crop picture", "edit")] : []),
+      ...(objects.length === 1 && objects[0]!.kind === "chart" ? [command("editChart", "Edit chart data", "database")] : []),
+      ...(objects.length === 1 && objects[0]!.kind === "table" ? [command("editTable", "Edit table", "grid")] : []),
+      ...(objects.length === 1 && objects[0]!.kind === "diagram" ? [command("editDiagram", "Edit diagram", "layout")] : []),
+      ...(!none ? [command("reviewSelection", "Check selected objects", "check-circle")] : []),
       { label: "Add effect", icon: "play", disabled: none || locked, run: options.addEffectTo },
       { label: "Motion path", icon: "chevron-right", disabled: none || locked, run: options.editPath },
       "separator",
-      { label: "Group", icon: "grid", disabled: !options.grouping.can(), run: options.grouping.group },
-      { label: "Ungroup", icon: "layout", disabled: !options.grouping.canUndo(), run: options.grouping.ungroup },
+      command("groupObjects", "Group", "grid"),
+      command("ungroupObjects", "Ungroup", "layout"),
       "separator",
-      { label: "Bring to front", icon: "chevron-up", disabled: none || locked, run: () => arrange("front") },
-      { label: "Send to back", icon: "chevron-down", disabled: none || locked, run: () => arrange("back") },
+      command("bringFront", "Bring to front", "chevron-up"),
+      command("sendBack", "Send to back", "chevron-down"),
       "separator",
-      {
-        label: "Delete", icon: "trash", danger: true, disabled: none || locked,
-        run: () => void editor.edit(objects.map((o) => ({ op: "remove_element", element_id: o.id })), {}, []),
-      },
+      command("deleteObject", "Delete", "trash", true),
     ], { label: "Object menu", ...(at ? { at } : {}) });
   });
 
