@@ -85,7 +85,16 @@ export function commandRegistry(contextReason, report) {
         query.addEventListener("input", render);
         category.addEventListener("change", render);
         body.addEventListener("keydown", event => {
-            if (event.isComposing || event.keyCode === 229 || !["ArrowDown", "ArrowUp"].includes(event.key))
+            if (event.isComposing || event.keyCode === 229)
+                return;
+            // A search field with text in it uses Escape to clear itself, which would leave the palette open.
+            if (event.key === "Escape") {
+                event.preventDefault();
+                event.stopPropagation();
+                dialog.close();
+                return;
+            }
+            if (!["ArrowDown", "ArrowUp"].includes(event.key))
                 return;
             if (event.target === category)
                 return;

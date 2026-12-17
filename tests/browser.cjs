@@ -140,6 +140,9 @@ const [url,root,stage]=process.argv.slice(2);
     return;
   }
     if(stage==="quiz-author"){
+    await page.goto(url);
+    if(await $("#home").isVisible())await click("homeBtn");
+    await $("#interactionWorkspace summary").click();
     await click("interactionGraph");
     const graph=page.getByRole("group",{name:"Visual navigation graph"});
     await graph.waitFor();
@@ -286,7 +289,7 @@ const [url,root,stage]=process.argv.slice(2);
     const old=Number(await grip.getAttribute("aria-valuenow"));
     await grip.focus();await page.keyboard.press("ArrowRight");
     assert.equal(Number(await grip.getAttribute("aria-valuenow")),old+16);
-    await page.reload();await page.waitForFunction(()=>document.querySelector("#status").textContent==="Ready");
+    await page.reload();await page.waitForFunction(()=>/^(Ready|Changes in memory)/.test(document.querySelector("#status").textContent));   // the server still holds the edited deck, and says so
     if(await $("#home").isVisible())await click("homeBtn");
     assert.equal(Number(await grip.getAttribute("aria-valuenow")),old+16);
     await palette("Reset workspace layout");
@@ -318,7 +321,7 @@ const [url,root,stage]=process.argv.slice(2);
     await until(async()=>(await state()).slides.length===before.slides.length);
     await click("commandSearch");await search.fill("Conclusion");
     await result("2 · Conclusion").click();
-    await until(async()=>(await state()).slide.title==="Conclusion");
+    await page.waitForFunction(()=>document.querySelector("#slideTitle").value==="Conclusion");   // the server holds no "current slide"; the editor does
     await $("#canvas").focus();
     await $("#canvas").dispatchEvent("keydown",{key:"k",ctrlKey:true,isComposing:true});
     assert.equal(await search.count(),0,"IME must not invoke command search");

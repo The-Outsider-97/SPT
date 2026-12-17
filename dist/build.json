@@ -1,10 +1,10 @@
 {
  "format": 1,
- "built": "2026-12-17T20:01:20+00:00",
+ "built": "2026-12-17T20:10:01+00:00",
  "files": {
   "spt/src/client/assistant.ts": "75217289d8f018b01ed04e3317a4aa19d7c3c97cf68290f3013e62498f20daa0",
   "spt/src/client/clipboard.ts": "2075114ecdfcd51151bff96364637140bf7729bed9cac3b974603d06cd5b932a",
-  "spt/src/client/commands.ts": "0a8379c0a7e0a8504a06c84d798dfe1d74b509e2169400344e03430aed03b6bb",
+  "spt/src/client/commands.ts": "998ff718c08438bf8b629fb5e422d6b22d2804244bad688c2b018ec9f2524623",
   "spt/src/client/crop.ts": "65386e175d57bf0dbcd2cafa399fa37655c9836d2d283a1c5315fd3db1a418ee",
   "spt/src/client/data.ts": "ab280c7d3d9a0d3e0f217fce1b814bdbfdf09aacc7ae4cc41978ef2dcb71be93",
   "spt/src/client/draftlog.ts": "7d82ed678d3485a745dcf3d40534e72c60dfa8135355c3a3c238e0052c8411ca",
