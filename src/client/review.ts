@@ -227,6 +227,7 @@ export function reviews(editor: Editor, panel: Panel) {
             applying = true;
             section.inert = true;
             again.hidden = true;
+            stop.hidden = true;
             header.textContent = "Applying selected corrections…";
             let ok: boolean;
             try {
@@ -235,6 +236,7 @@ export function reviews(editor: Editor, panel: Panel) {
             if (mine !== turn) return;
             if (ok) { rerun(); return; }
             again.hidden = false;
+            stop.hidden = false;
             header.textContent = title;
             result.prepend(note("The changes could not be applied. Check the status bar and review the selection.", true));
             changed();
