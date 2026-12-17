@@ -133,7 +133,7 @@ export function interactionTools(editor) {
     await editor.api.post("/interaction/validate",{...v,operations});
     let sent=false;
     await editor.edit(()=>{if(!current(v))throw Error("The presentation changed. Reopen this workspace.");sent=true;return operations;});
-    if(!sent||editor.model.generation!==v.generation||editor.model.revision!==v.revision+1)throw Error("The interaction edit was not committed. Check the editor status.");
+    if(!sent||editor.model.generation!==v.generation||editor.model.revision<=v.revision)throw Error("The interaction edit was not committed. Check the editor status.");
     return true;
   }
   async function variables(){
@@ -193,11 +193,13 @@ export function interactionTools(editor) {
       if(source.action&&!await confirmDialog({title:"Replace action?",message:"Replace the selected object's activation with a fixed slide link?"}))return;
       await commit(v,[{op:"set_slide_link",element_id:source.id,target_slide_id:target}]);dialog.close(null);
     }
+    const outgoing=new Map();
+    for(const edge of result.edges){const list=outgoing.get(edge.from);if(list)list.push(edge);else outgoing.set(edge.from,[edge]);}
     function render(){
-      const q=search.value.toLowerCase(), visible=nodes.filter(([id,name])=>name.toLowerCase().includes(q)||result.edges.some(e=>e.from===id&&(e.kind+" "+(names.get(e.to??"")??"")).toLowerCase().includes(q)));
+      const q=search.value.toLowerCase(), visible=nodes.filter(([id,name])=>name.toLowerCase().includes(q)||(outgoing.get(id)??[]).some(e=>(e.kind+" "+(names.get(e.to??"")??"")).toLowerCase().includes(q)));
       list.replaceChildren(...visible.slice(0,200).map(([id,name])=>h("div",{class:"interaction-node",on:{dragover:e=>{if(source)e.preventDefault();},drop:e=>{e.preventDefault();if(source&&e.dataTransfer?.getData("text/plain")===source.id)void connect(id).catch(error=>editor.message(String(error),true));}}},
         h("div",{class:"row"},button(name,()=>{dialog.close(null);void editor.switchTo(id);}),source?button("Connect",()=>{void connect(id).catch(error=>editor.message(String(error),true));}):null),
-        ...result.edges.filter(e=>e.from===id).map(e=>h("div",{class:"interaction-edge"},h("span",{class:"muted",text:e.kind+" → "}),e.to?button(names.get(e.to)??e.to,()=>{dialog.close(null);void editor.switchTo(e.to);}):h("span",{text:"Previous visit"}))))),
+        ...(outgoing.get(id)??[]).slice(0,200).map(e=>h("div",{class:"interaction-edge"},h("span",{class:"muted",text:e.kind+" → "}),e.to?button(names.get(e.to)??e.to,()=>{dialog.close(null);void editor.switchTo(e.to);}):h("span",{text:"Previous visit"}))))),
         visible.length>200?note("First 200 matching slides. Filter to see the rest."):null);
     }
     search.oninput=render;render();

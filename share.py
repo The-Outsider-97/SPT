@@ -45,7 +45,7 @@ FORMATS = {
         "Web page that plays the show",
         ".html",
         False,
-        ["Editing: it is for watching", "Speaker notes are left out", "Authored session definitions and feedback are included; do not put secrets in them"],
+        ["Editing: it is for watching", "Speaker notes are left out", "Private runtime values and answer history (authored definitions and feedback remain embedded)"],
     ),
     "png": ("Pictures (PNG)", ".png", True, ["Animations, transitions and sound", "Interactive slide navigation, session actions and variables; bindings use authored fallback"]),
     "md": ("Outline (text and notes)", ".md", False, ["Pictures, layout, animations and sound", "Interactive slide navigation, session actions and variables; bindings use authored fallback"]),

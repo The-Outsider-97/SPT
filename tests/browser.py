@@ -80,6 +80,8 @@ def run(agents=False):
                     subprocess.run(["node", script, url, str(root), stage], check=True, timeout=100)
         else:
             print("SKIPPED history-return browser tests: paired SLAI feature is unavailable")
+        if "declarative-interactions-v1" in FEATURES:
+            subprocess.run(["node", str(app/"tests"/"interaction_runtime.mjs")], check=True, timeout=30)
         for stage in ("show", "author", "restart", "web", "review"):
             deck = show if stage == "show" else review_deck() if stage == "review" else None
             with serve(root / "checks" if stage == "review" else root, deck) as url:
