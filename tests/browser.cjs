@@ -241,7 +241,7 @@ const [url,root,stage]=process.argv.slice(2);
     await click("commandSearch");await search.fill("delete selected objects");
     const unavailable=result("Delete selected objects");
     assert.equal(await unavailable.getAttribute("aria-disabled"),"true");
-    await unavailable.click();
+    await unavailable.dispatchEvent("click");
     assert.equal((await state()).revision,before.revision);
     await page.keyboard.press("Escape");
     assert.equal(await page.evaluate(()=>document.activeElement.id),"commandSearch");
