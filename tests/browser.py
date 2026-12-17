@@ -88,6 +88,8 @@ def run(agents=False):
                 (root/(label+".html")).write_bytes(share.build(deck,"web",options={},client_dir=app/"dist")[0])
                 with serve(root/label, deck) as url:
                     subprocess.run(["node", script, url, str(root), label+"-web"], check=True, timeout=100)
+                    if label == "quiz":
+                        subprocess.run(["node", script, url, str(root), "quiz-author"], check=True, timeout=100)
         if "automatic-interactions-v1" in FEATURES:
             from applications.spt.examples.make_automatic_events import automatic_deck
             deck = automatic_deck()
