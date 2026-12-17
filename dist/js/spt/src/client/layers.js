@@ -54,14 +54,15 @@ export function layersPanel(editor, tree, controls, onSelect) {
     const layerOf = id => editor.model.superimposed_layers?.find(r => r.element_id === id);
     function layerActions(item) {
         if (!Array.isArray(editor.model.superimposed_layers) || !item || item.group || item.locked ||
-            item.placeholder || !["text", "shape", "image", "sdrw", "table", "chart", "diagram"].includes(item.kind))
+            item.placeholder || !["text", "shape", "image", "sdrw", "table", "chart", "diagram","sgeo"].includes(item.kind))
             return [];
-        const current = layerOf(item.id);
+        if(item.kind==="sgeo"&&!item.payload.view?.dynamic3d)return [];
+    const current = layerOf(item.id);
         const set = (mode, slides = null, position) => void editor.edit([{ op: "set_superimposed_layer", element_id: item.id, mode, slide_ids: slides, ...(position ? { position } : {}) }]);
         return [
             { label: "Superimpose on entire presentation (direct)", run: () => set("direct") },
             { label: "Superimpose on selected slides (direct)", run: () => set("direct", editor.slidePicks()) },
-            { label: "Superimpose as click-through decoration", disabled: !!item.action, run: () => set("click_through") },
+            { label: "Superimpose as click-through decoration", disabled:!!item.action||item.kind==="sgeo", run: () => set("click_through") },
             ...(current ? [
                 { label: "Bring superimposed layer to front", run: () => set(current.mode, current.slide_ids, "front") },
                 { label: "Send superimposed layer to back", run: () => set(current.mode, current.slide_ids, "back") },

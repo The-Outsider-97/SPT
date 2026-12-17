@@ -23,6 +23,8 @@ from .api.documents import (
     new_file,
     download,
     image,
+    model_asset,
+    add_model,
     add_image,
     uploads,
     upload,

@@ -32,7 +32,7 @@ def test_legacy_imports_reference_the_same_implementation():
 
 def test_route_inventory_is_unique_and_keeps_legacy_and_scoped_aliases():
     entries = ROUTES.routes
-    assert len(entries) == 166
+    assert len(entries) == 170
     assert len({(method, regex.pattern) for method, regex, _ in entries}) == len(entries)
     for method, regex, handler in entries:
         assert getattr(server, handler.__name__) is handler

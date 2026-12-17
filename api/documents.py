@@ -1,6 +1,8 @@
 """Document lifecycle, preview, image and upload HTTP endpoints."""
 
 import os
+import json
+from pathlib import PurePath
 from math import ceil, isfinite
 
 from applications.tools.errors import BadRequest, Conflict
@@ -22,6 +24,7 @@ from .routing import check_session, route
 def config(app, req):
     from src.utils.presentation_formats.spt_container import FEATURES
     return {
+        "dynamic_models": "dynamic-model-view-v1" in FEATURES,
         "history_return": "history-return-v1" in FEATURES,
         "declarative_interactions": "declarative-interactions-v1" in FEATURES,
         "appearance": app.desk.appearance,
@@ -260,3 +263,47 @@ def insert_uploads(app, req):
     ids = app.autosave.store.insert(app.document, data["slide"], data["ids"], data.get("x"), data.get("y"), alt, data.get("placeholder"))
     app.show = None
     return {**app.state(data["slide"]), "selected_objects": ids}
+
+
+@route("GET", "models/{asset_id}")
+def model_asset(app, req):
+    if not hasattr(app.document, "model_render_data"):
+        raise BadRequest("This SPT installation needs the dynamic model native feature.")
+    data = app.document.model_render_data(req.params["asset_id"])
+    raw = json.dumps(data, ensure_ascii=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
+    return Response(200, raw, "application/json", {"Cache-Control": "private, max-age=31536000, immutable"})
+
+
+@route("POST", "model")
+def add_model(app, req):
+    from src.utils.presentation_formats.spt_container import FEATURES
+    if "dynamic-model-view-v1" not in FEATURES:
+        raise BadRequest("This SPT installation needs the dynamic model native feature.")
+    from src.utils.presentation_formats.spt_models import DEFAULT_VIEW, MODEL_BYTES, render_data
+    from src.utils.sgeo import SGEODocument, SpatialFormatError
+    app.check(req.query)
+    slide = req.query["slide"]
+    alt = req.str_query("alt", max_len=2000).strip()
+    if not alt:
+        raise BadRequest("Describe the 3D model before inserting it.")
+    name = PurePath(req.str_query("name", max_len=255).replace("\\", "/")).name
+    suffix = PurePath(name).suffix.lower()
+    raw = req.bytes(MODEL_BYTES)
+    if suffix == ".glb":
+        try:
+            native, _ = SGEODocument.from_glb(raw, name=PurePath(name).stem, policy="strict")
+            with native:
+                raw = native.dumps()
+        except SpatialFormatError as exc:
+            raise BadRequest("GLB cannot be converted without loss: " + str(exc)) from exc
+        name = PurePath(name).stem + ".sgeo"
+    elif suffix != ".sgeo":
+        raise BadRequest("Choose a native SGEO or losslessly convertible GLB file.")
+    mesh = render_data(raw)
+    canvas = app.document.compile_slide(slide, authored=True)["canvas"]
+    w, h = canvas["width"], canvas["height"]
+    eid = app.document.add_native_embed(slide, "sgeo", raw,
+        {"x": w*.275, "y": h*.225, "width": w*.45, "height": h*.55},
+        alt_text=alt, view={"dynamic3d": DEFAULT_VIEW}, filename=name)
+    app.show = None
+    return {**app.state(slide), "selected_object": eid, "warnings": mesh["warnings"]}
