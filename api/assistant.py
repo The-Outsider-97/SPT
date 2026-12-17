@@ -7,7 +7,7 @@ from applications.tools.slai import find_slai_root
 
 from ..app.settings import UPLOAD_LIMIT
 from ..review import Scope, corrections, deck_texts, slide_checks
-from .routing import route
+from .routing import check_session, route
 
 
 @route("GET", "assistant", locked=False)
@@ -18,6 +18,7 @@ def assistant_status(app, req):
 @route("POST", "assistant/outline", locked=False)
 def read_document(app, req):
     with app.lock:
+        check_session(app, req)
         if "generation" in req.query or "revision" in req.query:
             app.check(req.query)
         version = {"generation": app.generation, "revision": app.document.revision}
@@ -206,8 +207,12 @@ def privacy(app, req):
 @route("GET", "assistant/history", locked=False)
 def history(app, req):
     with app.lock:
+        check_session(app, req)
         deck = app.document.document_id
-    return app.assistant.history(deck)
+    result = app.assistant.history(deck)
+    with app.lock:
+        check_session(app, req)
+    return result
 
 
 @route("GET", "assistant/local-history")

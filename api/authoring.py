@@ -16,7 +16,7 @@ from .. import share, sounds
 from ..app.settings import UPLOAD_LIMIT
 from ..templates import CATEGORIES, card, identity
 from ..workspace import label
-from .routing import route
+from .routing import check_session, route
 
 
 @route("GET", "sounds/{name}")
@@ -106,13 +106,19 @@ def data_import(app, req):
     the edit. When `slide` and `element` name a chart, what a refresh would change is counted so the person can confirm it."""
     name = req.str_query("name", max_len=255) or "data"
     try:
+        element, slide = req.query.get("element"), req.query.get("slide")
+        with app.lock:
+            check_session(app, req)
+            revision = app.document.revision
+            item = next((e for e in app.document.slide_details(slide)["elements"] if e["id"] == element), None) if element and slide else None
         out = spt_import.read(name, req.bytes(8 * 1024 * 1024))
-        element = req.query.get("element")
-        if element and req.query.get("slide"):
-            item = next((e for e in app.document.slide_details(req.query["slide"])["elements"] if e["id"] == element), None)
-            if item is not None and item["kind"] == "chart":
-                out["compare"] = spt_import.compare(spt_import.chart_to_grid(item["payload"]), out["rows"])
-                out["same"] = (item["payload"].get("data_source") or {}).get("digest") == out["source"]["digest"]
+        if item is not None and item["kind"] == "chart":
+            out["compare"] = spt_import.compare(spt_import.chart_to_grid(item["payload"]), out["rows"])
+            out["same"] = (item["payload"].get("data_source") or {}).get("digest") == out["source"]["digest"]
+        with app.lock:
+            check_session(app, req)
+            if element and slide and revision != app.document.revision:
+                raise Conflict("The presentation changed during data import. Refresh the chart and try again.")
     except DataError as exc:
         raise BadRequest(str(exc)) from exc
     return out
@@ -124,8 +130,11 @@ def data_preview(app, req):
     body = req.json()
     width, height = float(body.get("width") or 480), float(body.get("height") or 300)
     kind, payload = body.get("kind"), body.get("payload")
+    with app.lock:
+        check_session(app, req)
+        theme = app.document.theme
     try:
-        with spt_draw.using(app.document.theme):           # the deck's own series colours, as on the slide
+        with spt_draw.using(theme):           # the deck's own series colours, as on the slide
             if kind == "chart":
                 if body.get("grid") is not None:
                     payload = {**payload, **spt_import.grid_to_chart(body["grid"], payload.get("chart_type", "column"))}

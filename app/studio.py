@@ -32,7 +32,8 @@ class Studio(Sessions):
         super().__init__(Workspace(data_dir))
         self.library = Library(self.store)
         self.client_dir = Path(client_dir) if client_dir else ROOT / "dist"
-        self.assistant = assistant or Assistant()
+        self.closing = False
+        self.assistant = assistant if assistant is not None else Assistant(data_dir)
         self.prefs = prefs
         self.appearance = prefs.snapshot() if prefs else {}
         self.clip = None
@@ -44,15 +45,20 @@ class Studio(Sessions):
         self.persist()
 
     def create(self, document, *, name=None, write_file=False, recovered=False, remember=True):
-        deck = Deck(self, document, name, write_file)
-        if recovered:
-            deck.autosave.portable = 0
-            deck.autosave.saved = 0
-            deck.autosave.original = deck.autosave.expected = None
-        self.register(deck, remember=remember)
-        if recovered:
-            deck.autosave.changed(True)
-        return deck
+        with self.guard:
+            if self.closing:
+                raise Conflict("The application is closing.")
+            if len(self.sessions) >= self.limit:
+                raise BadRequest(f"Close a presentation before opening more than {self.limit}.")
+            deck = Deck(self, document, name, write_file)
+            if recovered:
+                deck.autosave.portable = 0
+                deck.autosave.saved = 0
+                deck.autosave.original = deck.autosave.expected = None
+            self.register(deck, remember=remember)
+            if recovered:
+                deck.autosave.changed(True)
+            return deck
 
     def __getattr__(self, key):
         # The original single-deck Python API remains available to embedded callers.
@@ -150,10 +156,19 @@ class Deck:
         # A browser's explicit Apply is a one-shot approval of its selected subset,
         # not permission for an agent to generate new operations or change the scope.
         content = deepcopy(value)
+        proposal_id = content.get("id")
+        if (not isinstance(proposal_id, str) or not 1 <= len(proposal_id) <= 128
+                or {"envelope", "digest", "expires"}.intersection(content)):
+            raise BadRequest("Invalid assistant proposal identity.")
+        # A provider must never replace a preview already shown to the user.
+        self.proposals = {k: v for k, v in self.proposals.items()
+                          if v["revision"] == self.document.revision and v["expires"] > monotonic()}
+        if (kind, proposal_id) in self.proposals:
+            raise Conflict("This assistant proposal identity has already been used.")
         envelope = {"kind": kind, "document": self.document.document_id,
                     "generation": self.generation, "revision": self.document.revision,
-                    "content": content}
-        self.proposals[kind, value["id"]] = {
+                    "content": deepcopy(content)}
+        self.proposals[kind, proposal_id] = {
             **content, "revision": self.document.revision, "envelope": envelope,
             "digest": _digest(envelope), "expires": monotonic() + PROPOSAL_TTL,
         }
@@ -162,14 +177,18 @@ class Deck:
 
     def proposal(self, data, kind, key):
         self.check(data)
-        value = self.proposals.get((kind, data.get(key)))
+        proposal_id = data.get(key)
+        if not isinstance(proposal_id, str) or not 1 <= len(proposal_id) <= 128:
+            raise BadRequest("Choose a valid assistant proposal.")
+        value = self.proposals.get((kind, proposal_id))
         if not value or value["revision"] != self.document.revision or value["expires"] <= monotonic():
-            self.proposals.pop((kind, data.get(key)), None)
+            self.proposals.pop((kind, proposal_id), None)
             raise Conflict("This proposal is no longer current. Run the check or read the document again.")
         envelope = value["envelope"]
         content = {k: v for k, v in value.items() if k not in {"envelope", "digest", "expires"}}
         if (envelope["document"] != self.document.document_id or envelope["generation"] != self.generation
                 or envelope["revision"] != self.document.revision or envelope["kind"] != kind
+                or envelope["content"].get("id") != proposal_id
                 or _digest(envelope) != value["digest"]
                 or content != {**envelope["content"], "revision": envelope["revision"]}):
             raise Conflict("This proposal is no longer valid.")
@@ -194,6 +213,9 @@ class Deck:
         except sqlite3.Error as exc:
             raise BadRequest("Could not persist the assistant audit intent; no changes were applied.") from exc
         try:
+            self.check_session(proposal["envelope"]["generation"])
+            if proposal["expires"] <= monotonic():
+                raise Conflict("This proposal expired before committing.")
             doc.apply(operations, expected_revision=before, operation_id=event)
         except Exception:
             try:
@@ -203,6 +225,8 @@ class Deck:
             raise
         # A crash or persistence error here is an unresolved intent, not proof of
         # a committed or saved deck. Never automatically reapply pending operations.
+        # Invalidate every preview immediately on commit, even if response rendering fails.
+        self.proposals.clear()
         try:
             store.assistant_outcome(event, "applied", doc.revision)
             local = "applied"
@@ -210,10 +234,14 @@ class Deck:
             local = "pending"
         return event, local
 
+    def check_session(self, generation):
+        """Revalidate the resolved session while holding its lock, not just at lookup."""
+        if self.closed or self.desk.closing or generation != self.generation:
+            raise Conflict("This presentation session is no longer available.")
+
     def check(self, data):
-        if self.closed or data.get("generation") != self.generation or str(data.get("revision")) != str(
-            self.document.revision
-        ):
+        self.check_session(data.get("generation"))
+        if str(data.get("revision")) != str(self.document.revision):
             raise Conflict("The deck changed in another window. Refresh before editing.")
 
 

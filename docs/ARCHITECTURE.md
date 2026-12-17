@@ -48,3 +48,10 @@ python -m applications.spt.release_check
 ```
 
 The regression suite exercises old imports, route identity, native revision/session isolation and server composition without agent loading. Static route parity was checked before commit; live execution is a separate release gate.
+
+
+### Hardening invariants
+
+The router binds the resolved generation under the registry lock and rechecks it under the deck lock. Slow document-bound handlers recheck the binding when capturing or publishing data; shared catalog reads remain shared. Registry locks are released before acquiring deck locks. Startup binds the shared loopback listener before constructing Studio, so port fallback does not restore the workspace twice. Shutdown is idempotent and marks Studio closing before flushing recovery; delayed proposal application is refused. This is not a full drain/cancellation mechanism for already-running provider or shared-catalog work.
+
+Assistant proposal identities cannot overwrite a live preview, the stored envelope is a separate copy, and expiry/session state are rechecked after intent persistence. A successful native mutation invalidates all proposals before the response is rendered. The local audit accepts only the expected next revision for an applied outcome. Provenance claims require a matching event receipt and explicit mirror status; failure does not roll back an already-applied native edit.

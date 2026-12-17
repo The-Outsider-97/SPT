@@ -208,12 +208,15 @@ class Workspace:
             )
 
     def assistant_outcome(self, event, status, after=None):
-        if status not in {"applied", "rejected"}:
+        if (status not in {"applied", "rejected"} or
+                (status == "applied" and type(after) is not int) or
+                (status == "rejected" and after is not None)):
             raise ValueError("Invalid assistant outcome.")
         with self.db() as db:
             changed = db.execute(
-                "UPDATE assistant_intents SET status=?, after_revision=? WHERE id=? AND status='pending'",
-                (status, after, event),
+                "UPDATE assistant_intents SET status=?, after_revision=? WHERE id=? AND status='pending' "
+                "AND (?='rejected' OR revision+1=?)",
+                (status, after, event, status, after),
             ).rowcount
             if changed != 1:
                 raise Conflict("The assistant audit intent was already resolved.")
@@ -221,7 +224,7 @@ class Workspace:
     def assistant_history(self, document):
         with self.db() as db:
             return [dict(row) for row in db.execute(
-                "SELECT * FROM assistant_intents WHERE document=? ORDER BY created DESC LIMIT 50", (document,)
+                "SELECT * FROM assistant_intents WHERE document=? ORDER BY created DESC, id DESC LIMIT 50", (document,)
             )]
 
     def layout(self, value=None, transfers=()):
@@ -565,6 +568,8 @@ class AutoSave:
                 "destination": self.path.name if self.path else None}
 
     def changed(self, force=False):
+        if self.app.closed or self.app.desk.closing:
+            return
         revision = self.app.document.revision
         if not force and revision == self.seen:
             return
@@ -594,6 +599,7 @@ class AutoSave:
                 if not manual and (not self.settings["enabled"] or self.saved == self.app.document.revision):
                     return
                 doc = self.app.document.snapshot()
+                name = self.app.filename
                 path, original, digest = None if detached else self.path, self.original, self.expected
                 self.saving = True
                 self.since = 0
@@ -613,7 +619,7 @@ class AutoSave:
                         self.portable = doc.revision
                     self.saved, self.stamp, self.error = doc.revision, stamp, ""
                 try:
-                    self.store.touch_recent(doc.document_id, doc.title, self.app.filename, saved=True)
+                    self.store.touch_recent(doc.document_id, doc.title, name, saved=True)
                 except Exception:
                     pass
                 return raw
@@ -793,17 +799,20 @@ class Sessions:
     def update_layout(self, data):
         with self.guard:
             sid = data["generation"]
+            if self.closing:
+                raise Conflict("The application is closing.")
             deck = self.resolve(sid)
             view = view_state(data["view"]) if "view" in data else None
-            if "order" in data:
-                order = data["order"]
-                if not isinstance(order, list) or set(order) != set(self.sessions) or len(order) != len(self.sessions):
-                    raise Conflict("The open presentations changed. Refresh the workspace.")
-                self.sessions = {key: self.sessions[key] for key in order}
+            active = self.resolve(data["active"]).generation if "active" in data else self.active
+            order = data.get("order", list(self.sessions))
+            if (not isinstance(order, list) or not all(isinstance(key, str) for key in order)
+                    or set(order) != set(self.sessions) or len(order) != len(self.sessions)):
+                raise Conflict("The open presentations changed. Refresh the workspace.")
+            # Validate the entire request before publishing any layout changes.
+            self.sessions = {key: self.sessions[key] for key in order}
             if view is not None:
                 deck.view = view
-            if "active" in data:
-                self.active = self.resolve(data["active"]).generation
+            self.active = active
             self.persist()
             return self.listing()
 
@@ -811,6 +820,10 @@ class Sessions:
         from contextlib import ExitStack
         if not isinstance(rows, list) or not rows or len(rows) > self.limit:
             raise BadRequest("Choose presentations to close.")
+        if any(not isinstance(row, dict) or not isinstance(row.get("generation"), str) for row in rows):
+            raise BadRequest("Choose valid presentation sessions to close.")
+        if len({row["generation"] for row in rows}) != len(rows):
+            raise BadRequest("Choose each presentation only once.")
         targets = {row["generation"]: (self.resolve(row["generation"]), row) for row in rows}
         # Always acquire writer -> session -> registry, like AutoSave.flush. Check the entire batch first.
         with ExitStack() as locks:
@@ -819,6 +832,8 @@ class Sessions:
             for sid in sorted(targets):
                 locks.enter_context(targets[sid][0].lock)
             locks.enter_context(self.guard)
+            if self.closing:
+                raise Conflict("The application is closing.")
             for deck, version in targets.values():
                 deck.check(version)
                 if deck.show is not None:

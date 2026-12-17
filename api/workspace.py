@@ -53,7 +53,10 @@ def saved(app, req):
 
 @ROUTES.route("GET", "/api/workspace")
 def workspace(app, req):
-    return app.listing()
+    with app.guard:
+        if app.closing:
+            raise Conflict("The application is closing.")
+        return app.listing()
 
 
 @ROUTES.route("POST", "/api/workspace")
@@ -61,6 +64,9 @@ def layout(app, req):
     with _refusals():
         data = req.json()
         action = data.get("action", "view")
+        with app.guard:
+            if app.closing:
+                raise Conflict("The application is closing.")
         if action == "close":
             return app.close_tabs(data["tabs"], data.get("discard") is True)
         if action == "reopen":

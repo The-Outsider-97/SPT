@@ -359,7 +359,8 @@ def test_provenance_mirror_failure_is_distinct_from_corrupt_ledger(tmp_path):
 
         def record_audit_event(self, ledger, **fields):
             self.recorded = fields
-            return {"mirrored": False, "mirror_error": "internal details"}
+            return {"record": {key: fields[key] for key in ("event_id", "kind", "subject", "revision")},
+                    "mirrored": False, "mirror_error": "internal details"}
 
     agent = Provenance()
     app = studio(SPTDocument.new("tset"), provenance_agent=SimpleNamespace(ProvenanceAgent=lambda *_: agent))
@@ -468,3 +469,44 @@ def test_privacy_chart_data_is_scoped_and_coverage_never_certifies_export():
     assert "12345678" not in str(report)
     assert all(item["element_id"] == obj for item in deck_texts(
         doc, privacy=True, scope=Scope.parse(data.json())))
+
+
+def test_proposal_identity_collision_cannot_replace_preview():
+    app = studio(SPTDocument.new())
+    deck = app.resolve()
+    version = request(app).json()
+    with deck.lock:
+        deck.remember(version, "reader", {"id": "same", "name": "first"})
+        with pytest.raises(Conflict):
+            deck.remember(version, "reader", {"id": "same", "name": "second"})
+        assert deck.proposal({**version, "id": "same"}, "reader", "id")["name"] == "first"
+
+
+def test_unverified_provenance_receipt_never_claims_recorded(tmp_path):
+    class Provenance:
+        def audit_ledger(self, path):
+            return self
+
+        def record_audit_event(self, ledger, **fields):
+            return {"mirrored": True}  # no event receipt
+
+    app = studio(SPTDocument.new("tset"), provenance_agent=SimpleNamespace(ProvenanceAgent=lambda *_: Provenance()))
+    app.assistant.data_dir = tmp_path
+    report = server.proofread(app, request(app))
+    state = correct(app, report, *report["issues"])
+    assert state["audit"]["recorded"] is False
+    assert state["audit"]["local"] == "applied" and app.document.title == "test"
+
+
+def test_audit_outcome_cannot_record_impossible_revision():
+    app = studio(SPTDocument.new())
+    doc = app.document
+    store = app.store
+    store.assistant_intent("event", doc.document_id, app.generation, doc.revision,
+                           "test", "a" * 64, "b" * 64, "test")
+    with pytest.raises(Conflict):
+        store.assistant_outcome("event", "applied", doc.revision + 2)
+    assert store.assistant_history(doc.document_id)[0]["status"] == "pending"
+    store.assistant_outcome("event", "applied", doc.revision + 1)
+    with pytest.raises(Conflict):
+        store.assistant_outcome("event", "rejected")
