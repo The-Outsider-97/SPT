@@ -17,7 +17,7 @@ SPT is a client and a local server. The presentation engine, the file format and
 
 `python -m applications.spt --check` and the start-up findings run it. When the engine is older, newer, or absent, SPT stops with one
 message that says which side to update (`FIX_ENGINE`, `FIX_SAME_PAIR`) instead of a traceback. A test (`tests/test_compat.py`) compares the contract with the operations found in the client and server
-sources, so adding an operation without updating the contract fails the test suite. The broken `SLAI-v.2.5` (a merged revert removed the engine, SLAI PR #139 restores it) now gives the clear message.
+sources, so adding an operation without updating the contract fails the test suite. `SLAI-v.2.5` at `494bbe9` (a merged revert had removed the engine; SLAI PR #139 restored it in `f9a3304`) now gives the clear message instead of a traceback.
 
 Pinning: record the two commit SHAs with every result. `release_check` does (`pair` in the JSON report).
 

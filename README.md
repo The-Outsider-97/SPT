@@ -70,7 +70,7 @@ python -m applications.spt --demo
 
 Use `python -m applications.spt` for a blank deck, or `python -m applications.spt "C:\Projects\review.spt"` to open a file. The editor uses SLAI's shared local server and `jsonschema`. Install Pillow for raster import, thumbnails and conversions. The browser assets ship with the checkout.
 
-SPT runs inside a SLAI checkout and needs a SLAI that has the presentation engine (`src/utils/spt.py`) at a matching contract version. At start-up SPT checks the pair and, when it does not match, stops with a message that says which side to update. `python -m applications.spt --check` runs the same test. Do not use `SLAI-v.2.5` as it stands at `494bbe9`: a merged revert removed the engine from it (restore: SLAI pull request 139).
+SPT runs inside a SLAI checkout and needs a SLAI that has the presentation engine (`src/utils/spt.py`) at a matching contract version. At start-up SPT checks the pair and, when it does not match, stops with a message that says which side to update. `python -m applications.spt --check` runs the same test. `SLAI-v.2.5` at `494bbe9` lacked the engine (a merged revert removed it); SLAI pull request 139 restored it, so use `f9a3304` or later.
 
 The Assistant tab uses SLAI agents, so start SPT with SLAI’s own Python environment, from the SLAI folder:
 
