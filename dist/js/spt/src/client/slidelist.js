@@ -44,11 +44,10 @@ export function slideList(editor, list, copies) {
     }
     async function load() {
         while (loading < 2 && queue.length) {
-            const node = queue.shift();
+            const {node, revision} = queue.shift();
             const id = node.dataset["slide"];
-            if (!node.isConnected)
+            if (!node.isConnected || revision !== signature())
                 continue;
-            const revision = signature();
             loading++;
             editor.api.get("/previews/" + id, editor.version())
                 .then((scene) => {
@@ -61,6 +60,25 @@ export function slideList(editor, list, copies) {
             })
                 .catch(() => { })
                 .finally(() => { loading--; void load(); });
+        }
+    }
+    /** Shared revision-bound thumbnail loader for the slide list and interaction graph. */
+    function preview(node, id, lazy = false) {
+        node.dataset["slide"] = id;
+        if (previewRevision !== signature()) {
+            previews.clear();
+            previewRevision = signature();
+        }
+        const cached = previews.get(id);
+        if (id === editor.model.slide.id)
+            display(node, editor.model.scene);
+        else if (cached)
+            display(node, cached);
+        else if (lazy && observer)
+            observer.observe(node);
+        else {
+            queue.push({node, revision: signature()});
+            void load();
         }
     }
     /** Put `id` before or after `target`. Worked out when sent, so it follows moves queued before it. */
@@ -218,7 +236,7 @@ export function slideList(editor, list, copies) {
             for (const entry of entries)
                 if (entry.isIntersecting) {
                     observer.unobserve(entry.target);
-                    queue.push(entry.target);
+                    queue.push({node: entry.target, revision: signature()});
                 }
             void load();
         });
@@ -241,12 +259,7 @@ export function slideList(editor, list, copies) {
                             void editor.switchTo(slide.id);
                     } },
             }, thumb, label(slide, i), tag(slide));
-            if (slide.id === selected)
-                display(thumb, editor.model.scene);
-            else if (previews.has(slide.id))
-                display(thumb, previews.get(slide.id));
-            else
-                observer.observe(thumb);
+            preview(thumb, slide.id, true);
             return h("li", { class: (slide.hidden ? "skipped" : "") + (picked.has(slide.id) ? " picked" : ""), attrs: { draggable: "true", "data-slide": slide.id } }, button);
         }));
         const current = list.querySelector('[aria-current="true"]');
@@ -254,5 +267,5 @@ export function slideList(editor, list, copies) {
         if (hadFocus)
             current?.focus({ preventScroll: true });
     }
-    return { render, shift, picks };
+    return { render, shift, picks, preview };
 }
