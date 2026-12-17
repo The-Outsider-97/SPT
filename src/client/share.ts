@@ -114,7 +114,7 @@ export function sharing(editor: Editor, review: () => void) {
 
     openDialog<true>({
       title: "Share", cancelLabel: "Close",
-      body: [labelled("Format", kind), labelled("File name", name), passwordRow, notesRow, hiddenRow, labelled("Deliver", where), info, result],
+      body: [h("p", { class: "muted", text: "Create a separate delivery copy. Use Save .spt for the editable native presentation. Check the format losses and review private content before sharing." }), labelled("Format", kind), labelled("File name", name), passwordRow, notesRow, hiddenRow, labelled("Deliver", where), info, result],
       actions: [
         { label: "Print…", run: async () => { await print(); return undefined; } },
         { label: "Review deck", run: () => { queueMicrotask(review); return true as const; } },
