@@ -521,3 +521,13 @@ dialog.morph-editor {width:min(69rem,95vw);max-width:95vw;max-height:92vh;paddin
 .command-results .command-result { display: grid; gap: .2rem; height: auto; min-height: 44px; text-align: left; justify-content: stretch; white-space: normal; overflow-wrap: anywhere; }
 .command-result[aria-disabled="true"] { opacity: .7; }
 .command-result:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
+
+/* The slide sorter is a view of native order, not a second editor. */
+.slide-sorter { display: grid; gap: .55rem; min-width: 0; }
+.slide-sorter-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(13rem,100%),1fr)); gap: .6rem; max-height: 53vh; overflow-y: auto; padding: 3px; }
+.sorter-card { display: grid; align-content: start; gap: .25rem; min-width: 0; }
+.sorter-card .sorter-open { display: grid; gap: .3rem; height: auto; width: 100%; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.sorter-open svg { width: 100%; aspect-ratio: 16 / 9; pointer-events: none; }
+.sorter-open[aria-current="true"] { border-color: var(--accent); background: var(--accent-soft); }
+.sorter-card .row { flex-wrap: wrap; }
+.sorter-card button:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
