@@ -245,3 +245,8 @@ The older Node suites `applications/spt/tests/browser.py` and `browser.cjs` ran 
 ## Release check
 
 `python -m applications.spt.release_check` (add `--quick` to leave out the browser suites, `--json report.json` to keep the report) runs the type check, confirms `dist/` is a fresh compile of the sources, runs the Python suites with their skips listed, and runs the Node suite. It prints the platform, Python, zlib, Node and TypeScript versions it ran on, because a result from one machine is not a result for another. It exits 1 if any gate failed. The package contract is canonical content; the exact compressed bytes of the original release file are checked wherever the runtime's zlib reproduces them.
+
+
+### Assistant trust boundary (SPT 01, first increment)
+
+Local Assistant proposals expire after 15 minutes and are bound to their deck generation, identity, revision and content digest. An explicit Apply selects the exact existing suggestions; the native operation batch is validated on a snapshot and a content-free local audit intent must be written before the live transaction. Provenance mirroring remains separate. These changes do not qualify the existing providers as governed SLAI capabilities. See [verification](docs/VERIFICATION.md#spt-01-local-proposal-and-audit-boundary).
