@@ -250,3 +250,8 @@ The older Node suites `applications/spt/tests/browser.py` and `browser.cjs` ran 
 ### Assistant trust boundary (SPT 01, first increment)
 
 Local Assistant proposals expire after 15 minutes and are bound to their deck generation, identity, revision and content digest. An explicit Apply selects the exact existing suggestions; the native operation batch is validated on a snapshot and a content-free local audit intent must be written before the live transaction. Provenance mirroring remains separate. These changes do not qualify the existing providers as governed SLAI capabilities. See [verification](docs/VERIFICATION.md#spt-01-local-proposal-and-audit-boundary).
+
+
+## Application and API architecture
+
+The `app/` package owns the startup path, local server composition, deck sessions and proposal transaction boundary. The `api/` package contains the HTTP adapters grouped by responsibility. Both use the existing shared SLAI server, router and native SPT facade; there is no second document engine, agent hub or recovery store. Existing `python -m applications.spt` and `applications.spt.server` imports remain supported. See [architecture and extension rules](docs/ARCHITECTURE.md).
