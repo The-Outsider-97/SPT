@@ -185,6 +185,7 @@ export function home(editor: Editor, hooks: Hooks) {
     root.style.top = frame.querySelector("header")!.getBoundingClientRect().height + "px";           // it covers the ribbon and the work area,
     root.style.bottom = (frame.querySelector("footer")?.getBoundingClientRect().height ?? 0) + "px";  // not the title bar or the status bar
     root.hidden = false;
+    ($("commandSearch") as HTMLButtonElement).disabled = true;
     for (const part of behind()) part.inert = true;       // nothing behind Home can be reached by keyboard
     document.body.dataset["view"] = "home";
     button.setAttribute("aria-pressed", "true");
@@ -195,6 +196,7 @@ export function home(editor: Editor, hooks: Hooks) {
   function hide(offer = true): void {
     if (root.hidden) return;
     root.hidden = true;
+    ($("commandSearch") as HTMLButtonElement).disabled = false;
     for (const part of behind()) part.inert = false;
     delete document.body.dataset["view"];
     button.setAttribute("aria-pressed", "false");
