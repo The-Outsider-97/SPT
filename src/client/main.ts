@@ -471,10 +471,10 @@ function settings(): void {
 }
 function shortcuts(): void {
   const rows = [["Ctrl+K / Cmd+K", "Search commands, slide titles and current-slide objects"], ["F5 / Shift+F5", "Present from the start / this slide"], ["Ctrl+S", "Save .spt"], ["Ctrl+Z / Ctrl+Y", "Undo / redo"],
-    ["Ctrl+C / X / V", "Copy, cut and paste objects or slides"], ["Ctrl+D", "Duplicate"], ["Ctrl+A", "Select everything on the slide"],
+    ["Ctrl+C / X / V", "Copy, cut and paste objects or slides"], ["Ctrl+D", "Duplicate"], ["Ctrl+A", "Select visible objects on the slide"],
     ["Arrows", "Move the selection 1 pt (Shift: 10 pt), with the slide focused"], ["Delete", "Delete the selection, or the focused thumbnail"],
     ["Shift+click", "Select several objects"], ["Drag on empty slide", "Select everything inside the box"], ["Ctrl+G / Ctrl+Shift+G", "Group / ungroup"],
-    ["F2", "Edit selected text or shape"], ["Double-click in a group", "Select one object of the group"], ["Alt while dragging", "Ignore the grid and snap lines"],
+    ["F2", "Edit selected text or shape"], ["F6 (while editing text)", "Move focus between text and its formatting toolbar"], ["Ctrl+Enter (while editing text)", "Commit text editing"], ["Double-click in a group", "Select one object of the group"], ["Alt while dragging", "Ignore the grid and snap lines"],
     ["Drag a handle", "Resize (Shift keeps or frees the proportions, Alt ignores the grid and lines)"],
     ["Alt+Up / Down", "Move the focused slide"], ["Right-click", "Slide and object menus"]];
   openDialog<true>({
