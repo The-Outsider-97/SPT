@@ -168,10 +168,9 @@ function paintSelection(): void {
   const o = objects.length === 1 ? objects[0]! : null;
   $("count").textContent = selection.size ? `${selection.size} selected` : String(model.slide.elements.length);
   $("objectForm").hidden = !o;
-  for (const id of ["arrange", "arrangeMenu"]) button(id).disabled = !selection.size || objects.some(i => i.locked);
-  button("deleteObject").disabled = !selection.size || objects.some((i) => i.locked);
+  for (const id of ["arrange", "arrangeMenu", "deleteObject"]) button(id).disabled = !editableSelection();
   button("copyObjects").disabled = !selection.size;
-  button("groupMenu").disabled = !canGroup(objects) && !canUngroup(objects);
+  button("groupMenu").disabled = !editableSelection() || (!canGroup(objects) && !canUngroup(objects));
   effects.offer();
   keys.changed();
   button("cropImage").disabled = !crop.target();
@@ -365,15 +364,15 @@ async function addObject(kind: "text" | "shape"): Promise<void> {
     name: (isText ? "Text " : "Shape ") + (model.slide.elements.length + 1), text: isText ? "Your text" : "", style: isText ? {} : { fill: "@accent2" },
   }], {}, [id]);
 }
-const editableSelection = () => selection.size > 0 && !chosen().some(o => o.locked);
+const editableSelection = () => selection.size > 0 && chosen().length === selection.size && !model.read_only && !chosen().some(o => o.locked || o.edit_hidden || o.visible === false);
 const arrange = (attrs: Op) => editableSelection() ? edit([{ op: "arrange_elements", slide_id: model.slide.id, element_ids: [...selection], ...attrs }]) : undefined;
 const removeObjects = () => editableSelection() ? edit(chosen().map((o) => ({ op: "remove_element", element_id: o.id })), {}, []) : undefined;
 function history(action: "undo" | "redo"): Promise<void> {
   void edit();
   return edit([], { action });
 }
-const group = () => (canGroup(chosen()) ? edit([{ op: "group_elements", slide_id: model.slide.id, element_ids: [...selection], group_id: crypto.randomUUID() }]) : undefined);
-const ungroup = () => (canUngroup(chosen()) ? edit([{ op: "ungroup_elements", slide_id: model.slide.id, element_ids: [...selection] }]) : undefined);
+const group = () => (editableSelection() && canGroup(chosen()) ? edit([{ op: "group_elements", slide_id: model.slide.id, element_ids: [...selection], group_id: crypto.randomUUID() }]) : undefined);
+const ungroup = () => (editableSelection() && canUngroup(chosen()) ? edit([{ op: "ungroup_elements", slide_id: model.slide.id, element_ids: [...selection] }]) : undefined);
 
 /* ------------------------------------------------------------------ files and the show */
 function downloadCopy(): Promise<void> {
@@ -572,7 +571,7 @@ async function editPath(): Promise<void> {
   await paths.open();
 }
 const canvas = stage(editor, {
-  copies,
+  commands: { execute: id => commands.execute(id), reason: id => commands.reason(id) },
   settle: () => effects.stop(),
   editText,
   addEffectTo: () => reveal("animations", "effect"),
@@ -582,7 +581,6 @@ const canvas = stage(editor, {
   editPath: () => void editPath(),
   addGuide: guides.add,
   grabLine: (e) => guides.grab(e),
-  grouping: { can: () => canGroup(chosen()), canUndo: () => canUngroup(chosen()), group: () => void group(), ungroup: () => void ungroup() },
 });
 const agentPanels=new Map<string,{output:HTMLElement;agent:ReturnType<typeof assistant>;language:string;scope:string}>();
 let agents:ReturnType<typeof assistant>;
@@ -687,12 +685,14 @@ const commandInfo: Record<string, CommandInfo> = {
   zoomFit: { label: "Fit slide to window", category: "View", aliases: "zoom reset" },
 };
 const commands = commandRegistry(() => !model ? "No presentation is open." : undefined, message);
-const on = (id: string, run: () => unknown, unavailable?: () => string | undefined) => commands.register(id, run, button(id), commandInfo[id], unavailable);
+const mutating = new Set(["addSlide","duplicateSlide","removeSlide","manageSections","insertText","insertShape","insertImage","insertModel","insertChart","insertTable","insertDiagram","editChart","editTable","editDiagram","paste","deleteObject","groupMenu","arrange","arrangeMenu","undo","redo","applyFormat","resetFormat","cropImage","motionPath","modelOptions","interactionEdit"]);
+const on = (id: string, run: () => unknown, unavailable?: () => string | undefined) =>
+  commands.register(id, run, button(id), commandInfo[id], () => model.read_only && mutating.has(id) ? "This presentation is read-only." : unavailable?.());
 function commandSearch(): void {
   if (!model || homePage.visible()) { message("Open a presentation in the editor to search its commands and content."); return; }
   if (pending) { message("Finish the pending edit before opening command search."); return; }
-  const generation = model.generation, slide = model.slide.id;
-  const current = () => model.generation === generation && model.slide.id === slide && !homePage.visible() && pending === 0;
+  const generation = model.generation, slide = model.slide.id, revision = model.revision;
+  const current = () => model.generation === generation && model.slide.id === slide && model.revision === revision && !homePage.visible() && pending === 0;
   commands.palette([
     ...model.slides.map((s, i) => ({
       label: slideLabel(s, i), category: "Slide titles", description: "Jump to slide",
@@ -712,11 +712,20 @@ function commandSearch(): void {
 commands.register("findOnly", () => finder.show(false), undefined, { label: "Find text", category: "Editing", shortcut: "Ctrl+F" });
 commands.register("saveAs", () => tabs.save(true), undefined, { label: "Save as", category: "File", shortcut: "Ctrl+Shift+S" });
 commands.register("resetWorkspace", () => { workspace.reset(); message("Workspace defaults restored."); }, undefined, { label: "Reset workspace layout", category: "View", aliases: "restore panels resize inspector" });
-commands.register("groupObjects", group, undefined, { label: "Group objects", category: "Editing", shortcut: "Ctrl+G" }, () => canGroup(chosen()) ? undefined : "Select compatible, unlocked objects.");
-commands.register("ungroupObjects", ungroup, undefined, { label: "Ungroup objects", category: "Editing", shortcut: "Ctrl+Shift+G" }, () => canUngroup(chosen()) ? undefined : "Select an unlocked group.");
+commands.register("groupObjects", group, undefined, { label: "Group objects", category: "Editing", shortcut: "Ctrl+G" }, () => editableSelection() && canGroup(chosen()) ? undefined : "Select compatible, unlocked objects.");
+commands.register("ungroupObjects", ungroup, undefined, { label: "Ungroup objects", category: "Editing", shortcut: "Ctrl+Shift+G" }, () => editableSelection() && canUngroup(chosen()) ? undefined : "Select an unlocked group.");
 commands.register("cutObjects", () => copies.copyObjects(true), undefined, { label: "Cut selected objects", category: "Editing", shortcut: "Ctrl+X" }, () => editableSelection() ? undefined : "Select unlocked objects.");
-commands.register("duplicateObjects", () => copies.duplicateObjects(), undefined, { label: "Duplicate selected objects", category: "Editing", shortcut: "Ctrl+D" }, () => selection.size ? undefined : "Select objects first.");
+commands.register("duplicateObjects", () => copies.duplicateObjects(), undefined, { label: "Duplicate selected objects", category: "Editing", shortcut: "Ctrl+D" }, () => model.read_only ? "This presentation is read-only." : selection.size ? undefined : "Select objects first.");
 commands.register("selectAll", () => setSelection(model.slide.elements.filter(o => !o.edit_hidden && o.visible !== false).map(o => o.id)), undefined, { label: "Select all visible objects", category: "Editing", shortcut: "Ctrl+A" });
+commands.register("bringFront", () => arrange({ mode: "front" }), undefined, { label: "Bring to front", category: "Editing" }, () => editableSelection() ? undefined : "Select unlocked visible objects.");
+commands.register("sendBack", () => arrange({ mode: "back" }), undefined, { label: "Send to back", category: "Editing" }, () => editableSelection() ? undefined : "Select unlocked visible objects.");
+commands.register("editSelectedText", editText, undefined, { label: "Edit selected text", category: "Editing", shortcut: "F2" }, () =>
+  editableSelection() && selection.size === 1 && ["text","shape"].includes(chosen()[0]?.kind ?? "") ? undefined : "Select one editable text box or shape.");
+commands.register("reviewSelection", () => {
+  select("reviewScope").value = "selection";
+  document.querySelector<HTMLButtonElement>('[aria-controls="tabAssistant"]')?.click();
+  return agents.slides();
+}, undefined, { label: "Check selected objects", category: "Review", aliases: "validate selected objects accessibility" }, () => selection.size ? undefined : "Select objects to review.");
 on("commandSearch", commandSearch);
 on("fromDocument", () => agents.fromDocument());
 const smartTools = smart(editor, () => select("reviewScope"));
@@ -761,8 +770,8 @@ on("insertModel", insertModel);
 on("modelOptions", modelOptions);
 on("arrange", () => arrange({ axis: select("axis").value, mode: select("alignment").value }));
 on("arrangeMenu", () => openMenu($("arrangeMenu"), [
-  { label: "Bring to front", icon: "chevron-up", run: () => void arrange({ mode: "front" }) },
-  { label: "Send to back", icon: "chevron-down", run: () => void arrange({ mode: "back" }) },
+  { label: "Bring to front", icon: "chevron-up", run: () => commands.execute("bringFront") },
+  { label: "Send to back", icon: "chevron-down", run: () => commands.execute("sendBack") },
 ], { label: "Order" }));
 on("deleteObject", removeObjects);
 on("groupMenu", () => openMenu($("groupMenu"), [
@@ -856,8 +865,8 @@ window.addEventListener("keydown", (e) => {
   if (mod && key === "g") { e.preventDefault(); commands.execute(e.shiftKey ? "ungroupObjects" : "groupObjects"); return; }
   if (mod && (key === "z" || key === "y")) { e.preventDefault(); commands.execute(key === "y" || e.shiftKey ? "redo" : "undo"); return; }
   const onSlide = target === (surface as Element) || target === document.body;
-  if (onSlide && e.key==="F2") { e.preventDefault(); editText(); return; }
-  if (onSlide && e.key==="Enter" && !mod && selection.size===1 && ["text","shape"].includes(chosen()[0]?.kind ?? "")) { e.preventDefault(); editText(); return; }
+  if (onSlide && e.key==="F2") { e.preventDefault(); commands.execute("editSelectedText"); return; }
+  if (onSlide && e.key==="Enter" && !mod && selection.size===1 && ["text","shape"].includes(chosen()[0]?.kind ?? "")) { e.preventDefault(); commands.execute("editSelectedText"); return; }
   if (mod && onSlide) {
     const id = ({ c: "copyObjects", x: "cutObjects", v: "paste", d: "duplicateObjects", a: "selectAll" } as Record<string, string>)[key];
     if (id) { e.preventDefault(); commands.execute(id); }
