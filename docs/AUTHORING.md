@@ -25,6 +25,10 @@ The palette uses the current document and slide. An edit or document change can 
 
 Deleting a slide from the ribbon, thumbnail menu or Delete on a focused thumbnail asks for confirmation because incoming links may be removed. Cancel keeps the slide intact; use Undo to restore an applied deletion.
 
+### Slide sorter
+
+Choose **View → Slide sorter** or search for it in the command palette. The overview loads 24 thumbnails per page through the same revision-bound preview service as the slide rail. Search by title, filter visible or hidden slides, and select a thumbnail to open that slide. Move up or down changes the slide's position in the full deck (not only the filtered results). Each move is a native reorder operation; undo from the editor restores the previous order. The sorter does not change content, section metadata or the meaning of hidden slides.
+
 ## Work across presentations
 
 **Menu → Open** accepts several `.spt` files at once. You can also drop files on the tab strip. Press **+** for a blank presentation. The editor supports up to 32 tabs. Opening an identical source again under the same name focuses its existing tab and preserves edits. For an independent copy, right-click the tab and choose **Duplicate presentation**. A copy starts with its own document identity and no write destination.
