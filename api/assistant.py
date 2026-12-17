@@ -10,6 +10,15 @@ from ..review import Scope, corrections, deck_texts, slide_checks
 from .routing import check_session, route
 
 
+def _revalidate(app, req, version):
+    """Capture a request's deck version; do not retain its mutable body."""
+    def check():
+        with app.lock:
+            check_session(app, req)
+            app.check(version)
+    return check
+
+
 @route("GET", "assistant", locked=False)
 def assistant_status(app, req):
     return app.assistant.status()
@@ -22,7 +31,8 @@ def read_document(app, req):
         if "generation" in req.query or "revision" in req.query:
             app.check(req.query)
         version = {"generation": app.generation, "revision": app.document.revision}
-    outline = app.assistant.read_document(req.str_query("name", max_len=260), req.bytes(UPLOAD_LIMIT))
+    outline = app.assistant.read_document(req.str_query("name", max_len=260), req.bytes(UPLOAD_LIMIT),
+                                          revalidate=_revalidate(app, req, version))
     with app.lock:
         check_session(app, req)
         app.remember(version, "reader", outline)
@@ -152,13 +162,15 @@ def proofread(app, req):
         app.check(data)
         texts = deck_texts(app.document, alt_text=True, scope=scope)
         revision = app.document.revision
-    proposal = {"scope": scope.kind}
+        version = {"generation": app.generation, "revision": revision}
+    proposal = {"scope": scope.kind, "selection": {"slide": scope.slide, "element_ids": sorted(scope.ids)}}
     result = app.assistant.proofread(
-        texts, revision, root=find_slai_root(), language=data.get("language", "en"), ignore=ignore, proposal=proposal
+        texts, revision, root=find_slai_root(), language=data.get("language", "en"), ignore=ignore, proposal=proposal,
+        revalidate=_revalidate(app, req, version)
     )
     with app.lock:
         check_session(app, req)
-        app.remember(data, "language", proposal)
+        app.remember(version, "language", proposal)
     return result
 
 
@@ -194,10 +206,11 @@ def privacy(app, req):
         app.check(data)
         scope = Scope.parse(data)
         texts = deck_texts(app.document, privacy=True, scope=scope)
-    result = app.assistant.privacy(texts)
+        version = {"generation": app.generation, "revision": app.document.revision}
+    result = app.assistant.privacy(texts, revalidate=_revalidate(app, req, version))
     with app.lock:
         check_session(app, req)
-        app.check(data)
+        app.check(version)
     categories = {}
     for item in texts:
         field = item["where"]
