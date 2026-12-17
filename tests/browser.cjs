@@ -44,7 +44,7 @@ const [url,root,stage]=process.argv.slice(2);
     }
     const message=async value=>await page.waitForFunction(([selector,value])=>document.querySelector(selector)?.textContent===value,[feedback,value]);
     await message("Count changed.");
-    assert.equal(await page.locator("#screen .show-link").filter({hasText:"Entry increments count"}).count(),0);
+    assert.equal(await page.locator('#screen .show-link[aria-label="Entry increments count"]').count(),0);
     await page.getByRole("button",{name:"Increment count",exact:true}).press("Enter");
     await page.waitForFunction(()=>[...document.querySelectorAll("#screen [data-object]")].some(n=>n.textContent.trim()==="2"));
     const next=()=>live?$('[data-control="next"]').click():click("next");
@@ -63,6 +63,23 @@ const [url,root,stage]=process.argv.slice(2);
     }
     assert.deepEqual(errors,[]);
     console.log(stage+" passed");
+    return;
+  }
+    if(stage==="quiz-author"){
+    await click("interactionGraph");
+    const graph=page.getByRole("group",{name:"Visual navigation graph"});
+    await graph.waitFor();
+    assert.equal(await graph.locator("[data-graph-slide]").count(),2);
+    await graph.locator("[data-graph-slide] svg g").first().waitFor();
+    await page.getByLabel("Filter",{exact:true}).fill("Explanation");
+    assert.ok(await graph.locator("[data-graph-slide]").count()>=1);
+    await graph.getByRole("button",{name:/Open .*Explanation/}).press("Enter");
+    await page.waitForFunction(()=>document.querySelector("#slidePick")?.selectedOptions[0]?.textContent.includes("Explanation"));
+    await click("interactionVariables");
+    await page.getByText("Show references",{exact:true}).first().click();
+    await page.getByText(/assignment · /).first().waitFor();
+    assert.deepEqual(errors,[]);
+    console.log("quiz-author passed");
     return;
   }
   if(stage==="quiz-web" || stage==="scenario-web"){
