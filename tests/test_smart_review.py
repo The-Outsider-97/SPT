@@ -1,4 +1,5 @@
 """Smart authoring checks: native document integration plus deterministic edge cases."""
+from uuid import NAMESPACE_URL, uuid5
 from copy import deepcopy
 
 import pytest
@@ -80,17 +81,19 @@ def test_chart_findings_do_not_rewrite_values_or_units():
 def test_animation_conflict_uses_real_native_preview_schedule():
     # A shorter with-previous track ends before the first track; a later
     # replacement starts after that shorter track, overlapping the first.
+    obj = str(uuid5(NAMESPACE_URL, "obj"))
+
     def track(key, prop, order, trigger, duration):
-        return dict(id=key, target_id="obj", property=prop, order=order,
+        return dict(id=str(uuid5(NAMESPACE_URL, key)), target_id=obj, property=prop, order=order,
                     trigger=trigger, duration=duration, keyframes=[
                         dict(offset=0, value=0), dict(offset=1, value=1)])
     timeline = validate_timeline({"tracks": [
         track("first", "opacity", 0, "absolute", 4),
         track("short", "x", 1, "with-previous", 1),
         track("last", "opacity", 2, "after-previous", 2),
-    ], "events": []}, object_ids={"obj"})
+    ], "events": []}, object_ids={obj})
     findings = list(animation_findings({"timeline": timeline}))
-    assert len(findings) == 1 and findings[0][0] == "obj" and "opacity" in findings[0][1]
+    assert len(findings) == 1 and findings[0][0] == obj and "opacity" in findings[0][1]
     assert not list(animation_findings({"timeline": timeline}, {"other"}))
 
 

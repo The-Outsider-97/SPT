@@ -28,6 +28,7 @@ from applications.tools.agents import AgentHub, AgentSpec
 from applications.tools.errors import BadRequest, DependencyMissing
 from applications.tools.storage import default_data_dir
 
+from .intelligence.policy import Policy
 from .outline import slides_from_text
 from .review import MAX_FINDINGS, _splice, deck_texts, location  # retained imports for existing integrations
 
@@ -111,11 +112,10 @@ class Assistant:
             rows.append({"key": key, "label": spec.label, "purpose": spec.purpose, "present": self.hub.present(key)})
         return {"agents": rows, "document_types": list(DOCUMENT_TYPES), "health": self.hub.health(),
                 "writer": writer_present(self.proofreader_module),
-                "execution_policy": {"mode": "local", "governed": False,
-                                     "reason": "A detected provider or communication observer is not a qualified governance boundary."}}
+                "execution_policy": Policy.from_environment().describe()}
 
     # ------------------------------------------------------------------------------------------- Reader Agent
-    def read_document(self, name, raw, *, revalidate=None):
+    def read_document(self, name, raw, *, revalidate=None, keep_text=False):
         name = PurePosixPath(str(name).replace("\\", "/")).name
         suffix = Path(name).suffix.lower()
         if suffix not in DOCUMENT_TYPES:
@@ -157,6 +157,7 @@ class Assistant:
         if not slides:
             raise BadRequest("No usable headings or paragraphs were found in that document.")
         return {
+            **({"text": content, "suffix": suffix} if keep_text else {}),
             "id": token_hex(16),
             "truncated": truncated,
             "partial": answer["status"] == "partial",

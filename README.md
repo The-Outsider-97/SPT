@@ -161,6 +161,13 @@ English uses SLAI Writer's checking layer when installed. Without Writer, SPT ca
 
 Agents load on demand and run locally. SPT stores the audit ledger as `agent_changes.jsonl` in the presentation data folder. The Provenance Agent can also mirror entries in `data/provenance/provenance_store.json`. Imports include source file names and digests. Corrections omit the original and replacement text from the audit payload.
 
+### Smart tools
+
+Layout, Design, Narrative, Animation and Data suggestions work locally, without an agent. Slides from a document uses the
+Reader Agent, with Privacy and proofreading checks on the plan. Every suggestion is previewed before it is applied and is
+one undo step. See [how to use them](docs/AUTHORING.md#smart-tools) and
+[what each needs and does not do](docs/SMART_AUTHORING.md).
+
 ### Other agent capabilities
 
 | Left out | Reason |

@@ -16,6 +16,24 @@ const lettering = ["font_size", "font_weight", "font_family", "text_color", "ita
 const styleMap = { fill_color: "fill", stroke_color: "stroke", text_color: "color" };
 const defaults = { font_family: "Arial", font_size: 24, font_weight: 400, opacity: 1, stroke_width: 1, stroke_color: "#26394a",
     fill_color: "#427865", text_color: "#172c25", italic: false, underline: false, strike: false, line_spacing: 1.15, pivot_x: .5, pivot_y: .5 };
+/** Effect values the format animates one number at a time: where each one starts from when the object has no such effect yet. */
+const effects = { shadow_x: ["shadow", "x", 0], shadow_y: ["shadow", "y", 4], shadow_blur: ["shadow", "blur", 8],
+    shadow_opacity: ["shadow", "opacity", .35], glow_radius: ["glow", "radius", 8], glow_opacity: ["glow", "opacity", .6],
+    reflection_opacity: ["reflection", "opacity", .35], blur_radius: ["blur", "radius", 0],
+    adjust_brightness: ["adjust", "brightness", 0], adjust_contrast: ["adjust", "contrast", 0], adjust_saturation: ["adjust", "saturation", 0], adjust_grayscale: ["adjust", "grayscale", 0],
+    gradient_angle: ["fill_paint", "angle", 0], gradient_cx: ["fill_paint", "cx", .5], gradient_cy: ["fill_paint", "cy", .5], gradient_r: ["fill_paint", "r", .75] };
+function paintProperties(item, style) {
+    const out = [];
+    if (item.kind === "shape" || (item.kind === "sdrw" && outlineOf(item)))
+        out.push("fill_opacity", "stroke_opacity");
+    if (item.kind === "shape" && style?.fill_paint)
+        out.push("gradient_angle", "gradient_cx", "gradient_cy", "gradient_r");
+    if (["shape", "text", "image"].includes(item.kind))
+        out.push("shadow_x", "shadow_y", "shadow_blur", "shadow_opacity", "glow_radius", "glow_opacity", "reflection_opacity", "blur_radius");
+    if (item.kind === "image")
+        out.push("adjust_brightness", "adjust_contrast", "adjust_saturation", "adjust_grayscale");
+    return out;
+}
 export function timeline(editor, finish, stopFX, handles, editPath) {
     const panel = $("timeline"), prop = select("timeProp"), scrub = $("scrub"), key = $("timeKey"), record = $("timeRecord");
     let time = 0, slide = "", target = "", displayed, raf = 0, seq = 0, starts = {}, duration = 0;
@@ -52,6 +70,11 @@ export function timeline(editor, finish, stopFX, handles, editPath) {
         const value = c?.bounds?.[p] ?? c?.transform?.[p] ?? c?.style[styleMap[p] || p];
         if (p === "font_weight" && c?.style.bold && !value)
             return 700;
+        const effect = effects[p];
+        if (effect)
+            return c?.style[effect[0]]?.[effect[1]] ?? value ?? effect[2];
+        if (p === "fill_opacity" || p === "stroke_opacity")
+            return value ?? 1;
         return value ?? defaults[p] ?? 0;
     };
     function position(t) {
@@ -414,6 +437,8 @@ export function timeline(editor, finish, stopFX, handles, editPath) {
                 properties.push(...lettering);
             if (item && outlineOf(item))
                 properties.push("geometry");
+            if (item)
+                properties.push(...paintProperties(item, editor.model.scene.commands.find(c => c.id === item.id)?.style));
             prop.replaceChildren(...properties.map(k => new Option(k.replaceAll("_", " "), k)));
         }
         const version = slide + ":" + editor.model.revision + ":" + id;

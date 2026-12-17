@@ -836,3 +836,119 @@ python -m applications.spt.release_check
 ```
 
 **Capability boundary:** no additional agents are enabled. Reader import, English Language components, optional Writer (English/Dutch), Privacy and Provenance retain existing local paths; their live behavior on these pinned revisions is unqualified in this run. Planning, Evaluation, Spatial, Reasoning and Governance orchestration remain disabled/unexposed. The shared hub on SLAI-v.2.5 times direct component calls via observed_execution with an empty payload, and communication_integration.observe_execution can be a no-op without an installed runtime. Its task-record mechanism is not sufficient evidence for scoped execution/commit authorization. A shared, qualified governance path, real-provider workflow benchmarks, cancellable inference, audit reconciliation, additional privacy categories and full paired regression verification remain outstanding. Do not interpret this increment as completion of SPT 01.
+
+## SPT 01 and SPT 02: governed smart authoring · 17 December 2026
+
+Proposal-based Smart tools (Layout, Design, Narrative, Animation, Data), shared datasets, a document workflow over SLAI's
+agents, a capability inventory with probes, and a policy boundary. Scope and limits: [SMART_AUTHORING.md](SMART_AUTHORING.md).
+
+Bases: SPT `main` at `b981f5b18e993bc3051429ee3785eb6bc43a2aad6f5f8bc24a39bda7ebfe9cac`, SLAI `SLAI-v.2.5` at
+`800645d48c7799929ecc4d2bf51c66c51086f3b6`. The two branches must be used together.
+
+### Observed
+
+Linux x86_64, 2 CPU cores, no GPU, Python 3.13.18, headless Chrome.
+
+| Check | Observed outcome |
+| --- | --- |
+| `pytest tests/presentation_formats applications/spt/tests`, unmodified bases | 634 passed, 5 failed, 1 skipped |
+| Same command, these branches | 755 passed, 0 failed, 2 skipped (SLAI Writer not in the checkout; a zlib-specific legacy fixture), 218 s |
+| Browser: suggest, preview, apply, undo; shared data updates a chart; dialog at 390 px | Passed (`test_spt_smart_browser.py`) |
+| Live, real SLAI agents: Reader, Privacy, Provenance, spell checker, grammar processor probes | All reported working |
+| Live, real SLAI agents: Markdown document to three reviewed slides, previewed and applied over HTTP | Completed; planted e-mail address flagged; steps recorded in the Planning Agent's `RevisionWorkflowStore`; provenance recorded and mirrored; audit chain intact |
+| `SPT_AGENT_POLICY=governed` with no Communication runtime installed | Agent routes refused before an agent loads |
+
+The five failures on the unmodified bases are fixed here: an outline regression from an earlier merge, and four tests that
+had not kept up with merged code (stale test doubles, non-UUID ids, a dependency on SLAI Writer).
+
+### Measurements
+
+`python -m applications.spt.tests.benchmark_intelligence 40 20`: 40 slides, 240 text objects, 20 runs after warm-up.
+Deterministic tools only; agent time is not included. Memory is peak traced Python memory.
+
+| Capability | p50 | p95 | Peak |
+| --- | ---: | ---: | ---: |
+| `layout.arrange` | 66 ms | 90 ms | 1.8 MiB |
+| `layout.titles` | 9 ms | 9 ms | 1.8 MiB |
+| `design.review` | 21 ms | 25 ms | 1.8 MiB |
+| `design.variants` | 9 ms | 9 ms | 1.8 MiB |
+| `narrative.review` | 13 ms | 17 ms | 1.8 MiB |
+| `animation.review` | 11 ms | 16 ms | 1.8 MiB |
+| `data.review` | 11 ms | 13 ms | 1.8 MiB |
+
+In the live run on this hardware, the first spelling probe took 11 s and the first grammar probe 7 s (model and resource
+loading). The warmed document workflow took 0.5 s for a three-section document. Single runs, not percentiles.
+
+### Not verified
+
+- Governed mode with a real SLAI Communication runtime installed. Only the fail-closed side was exercised.
+- Dutch proofreading, which needs SLAI Writer (`applications/slai_writer`, not in the GitHub checkout).
+- Windows and macOS, Safari and Firefox, screen readers.
+- Exported PPTX opened in Microsoft PowerPoint with dataset-bound charts.
+- Decks or documents much larger than the benchmark and test fixtures.
+
+### Changed files
+
+#### SPT
+
+- `README.md`
+- `api/__init__.py`
+- `api/assistant.py`
+- `api/smart.py`
+- `app/runtime.py`
+- `app/studio.py`
+- `assistant.py`
+- `dist/build.json`
+- `dist/index.html`
+- `dist/js/spt/src/client/main.js`
+- `dist/js/spt/src/client/smart.js`
+- `dist/js/spt/src/client/timeline.js`
+- `dist/styles.css`
+- `docs/AUTHORING.md`
+- `docs/SMART_AUTHORING.md`
+- `examples/make_smart_examples.py`
+- `examples/smart-business.spt`
+- `examples/smart-educational.spt`
+- `examples/smart-technical.spt`
+- `intelligence/__init__.py`
+- `intelligence/capabilities.py`
+- `intelligence/context.py`
+- `intelligence/disclosure.py`
+- `intelligence/policy.py`
+- `intelligence/proposals.py`
+- `intelligence/smart/__init__.py`
+- `intelligence/smart/animation.py`
+- `intelligence/smart/data.py`
+- `intelligence/smart/design.py`
+- `intelligence/smart/layout.py`
+- `intelligence/smart/narrative.py`
+- `intelligence/tasks.py`
+- `intelligence/workflow.py`
+- `outline.py`
+- `review.py`
+- `server.py`
+- `src/client/index.html`
+- `src/client/main.ts`
+- `src/client/smart.ts`
+- `src/client/styles.css`
+- `src/client/timeline.ts`
+- `tests/benchmark_intelligence.py`
+- `tests/test_app_api.py`
+- `tests/test_intelligence.py`
+- `tests/test_intelligence_api.py`
+- `tests/test_smart_review.py`
+- `tests/test_tabs.py`
+- `workspace.py`
+- `docs/VERIFICATION.md`
+
+#### SLAI
+
+- `applications/tools/agents.py`
+- `src/utils/presentation_formats/spt_datasets.py`
+- `src/utils/presentation_formats/spt_document.py`
+- `src/utils/presentation_formats/spt_operations.py`
+- `src/utils/presentation_formats/spt_validation.py`
+- `tests/presentation_formats/test_spt_assistant.py`
+- `tests/presentation_formats/test_spt_datasets.py`
+- `tests/presentation_formats/test_spt_smart_browser.py`
+- `src/utils/presentation_formats/README.md`

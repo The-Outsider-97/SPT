@@ -7,7 +7,7 @@ from copy import deepcopy
 from hashlib import sha256
 from pathlib import Path
 from secrets import token_hex
-from threading import RLock
+from threading import Lock, RLock
 from time import monotonic
 
 from applications.tools.errors import BadRequest, Conflict
@@ -21,6 +21,12 @@ from .settings import ROOT
 
 PROPOSAL_TTL = 15 * 60  # process-local, never restored as an approval
 
+from applications.tools.errors import DependencyMissing
+
+from ..intelligence.capabilities import Inventory
+from ..intelligence.policy import Policy
+from ..intelligence.tasks import Tasks
+
 
 def _digest(value):
     return sha256(json.dumps(value, sort_keys=True, ensure_ascii=False,
@@ -33,6 +39,10 @@ class Studio(Sessions):
         self.library = Library(self.store)
         self.client_dir = Path(client_dir) if client_dir else ROOT / "dist"
         self.assistant = assistant if assistant is not None else Assistant(data_dir)
+        self.policy = Policy.from_environment()
+        self.inventory = Inventory(self.assistant, self.policy)
+        self.tasks = Tasks()
+        self._delivering = Lock()
         self.prefs = prefs
         self.appearance = prefs.snapshot() if prefs else {}
         self.clip = None
@@ -42,6 +52,33 @@ class Studio(Sessions):
         if not self.sessions or (explicit and not launched):
             self.create(document, write_file=write_file)
         self.persist()
+
+    def deliver_provenance(self, event=None):
+        """Send owed audit events to the Provenance Agent. Safe to repeat: the agent deduplicates by event id.
+
+        Returns the outcome for ``event`` when given. An event that cannot be delivered stays queued on disk and is tried
+        again with the next agent change, including after a restart. Never call this while holding a deck lock.
+        """
+        outcome = {"recorded": False, "reason": "The change is queued for the Provenance Agent and will be retried."}
+        with self._delivering:
+            try:
+                owed = self.store.outbox_pending()
+            except sqlite3.Error:
+                return outcome
+            for row in owed:
+                try:
+                    self.policy.require_agents()
+                except DependencyMissing as exc:
+                    return {"recorded": False, "reason": exc.message}
+                result = self.assistant.record(row["kind"], row["agent"], row["document"], row["before_revision"],
+                                               row["after_revision"], row["payload"], event_id=row["event"])
+                try:
+                    self.store.outbox_result(row["event"], bool(result.get("recorded")))
+                except sqlite3.Error:
+                    pass
+                if row["event"] == event:
+                    outcome = result
+        return outcome
 
     def create(self, document, *, name=None, write_file=False, recovered=False, remember=True):
         with self.guard:
@@ -196,7 +233,7 @@ class Deck:
             raise Conflict("This proposal is no longer valid.")
         return value
 
-    def apply_assistant(self, proposal, operations, kind, actor):
+    def apply_assistant(self, proposal, operations, kind, actor, provenance=None):
         """Validate on a native snapshot, then write a local audit intent before applying.
         Called only under the deck lock by the existing authenticated Apply routes.
         This is a local user approval boundary, not a SLAI Governance authorization.
@@ -210,8 +247,9 @@ class Deck:
         event = token_hex(16)
         store = self.desk.store
         try:
+            owed = None if provenance is None else {**provenance, "proposal_digest": proposal["digest"]}
             store.assistant_intent(event, doc.document_id, self.generation, before, kind,
-                                   proposal["digest"], _digest(operations), actor)
+                                   proposal["digest"], _digest(operations), actor, owed)
         except sqlite3.Error as exc:
             raise BadRequest("Could not persist the assistant audit intent; no changes were applied.") from exc
         try:

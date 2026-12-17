@@ -1,6 +1,6 @@
 """Lay the plain text the Reader Agent returns out as slides: headings start slides, long prose moves to the speaker notes.
 
-Nothing is semantically summarized or rewritten. Plain-text layout is approximate; flattened markup and code are retained in notes when available from the Reader. The slide limit is explicit.
+Nothing is semantically summarized or rewritten. Plain-text layout is approximate; link destinations, table syntax and code are retained in notes when available from the Reader. The slide limit is explicit.
 """
 
 from __future__ import annotations
@@ -22,6 +22,14 @@ MARKS = re.compile(r"(\*\*|__|`|(?<!\w)[*_](?=\w)|(?<=\w)[*_](?!\w))")
 
 def _plain(text):
     return MARKS.sub("", LINK.sub(r"\1", text)).strip()
+
+
+def _kept(raw, value):
+    """The source line, only when flattening it loses something a reader cannot recover: a link or picture address.
+
+    Emphasis marks alone are not kept, or every bold bullet would reappear in the speaker notes.
+    """
+    return raw if LINK.search(raw) and _plain(raw) != raw.strip() else None
 
 
 def _is_heading(line, following, previous, after_heading):
@@ -83,15 +91,15 @@ def _blocks(text, suffix):
         previous = lines[index - 1].strip() if index else ""
         if heading:
             value = heading.group(1)
-            out.append(("heading", _plain(value), raw if _plain(value) != value else None))
+            out.append(("heading", _plain(value), _kept(raw, value)))
             joinable = False
         elif bullet:
             value = bullet.group(1)
-            out.append(("bullet", _plain(value), raw if _plain(value) != value else None))
+            out.append(("bullet", _plain(value), _kept(raw, value)))
             joinable = suffix == ".pdf"
         elif not marked and _is_heading(line, following[index], previous,
                                           bool(out) and out[-1][:2] == ("heading", _plain(previous))):
-            out.append(("heading", _plain(line), raw if _plain(line) != line else None))
+            out.append(("heading", _plain(line), _kept(raw, line)))
             joinable = False
         else:
             if line.startswith("|"):
@@ -104,11 +112,11 @@ def _blocks(text, suffix):
                 kind, previous_value, original = out[-1]
                 # Preserve raw markup if either half was transformed.
                 source = None
-                if original is not None or value != line:
+                if original is not None or _kept(raw, line):
                     source = (original if original is not None else previous_value) + "\n" + raw
                 out[-1] = (kind, f"{previous_value} {value}", source)
             else:
-                out.append(("paragraph", value, raw if value != line else None))
+                out.append(("paragraph", value, _kept(raw, line)))
             joinable = suffix in (".pdf", ".md")
     if fence is not None:
         out.append(("verbatim", "Unclosed code block — see speaker notes", "\n".join(fenced)))

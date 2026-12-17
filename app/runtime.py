@@ -31,6 +31,7 @@ class StudioServer(LocalServer):
             with app.guard:
                 app.closing = True
                 decks = list(app.sessions.values())
+            app.tasks.close()
             super().server_close()
             try:
                 for deck in decks:

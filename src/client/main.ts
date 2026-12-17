@@ -18,6 +18,7 @@ import {
   openDialog, openMenu, queryString, ribbonTabs, saveBlob, sidePanel, themeToggle, type Appearance,
 } from "./kit.js";
 import { assistant } from "./assistant.js";
+import { smart } from "./smart.js";
 import { clipboard } from "./clipboard.js";
 import { cropping } from "./crop.js";
 import { canGroup, canUngroup, readGroups } from "./groups.js";
@@ -586,6 +587,11 @@ function reveal(section: string, id: string): void {
 /* ------------------------------------------------------------------ wiring */
 const on = (id: string, run: () => unknown) => { $(id).onclick = () => void run(); };
 on("fromDocument", () => agents.fromDocument());
+const smartTools = smart(editor, () => select("reviewScope"));
+on("smartLayout", smartTools.layout); on("smartDesign", smartTools.design); on("smartStory", smartTools.story);
+on("smartAnimation", smartTools.animation); on("smartData", smartTools.data); on("smartTitles", smartTools.titles);
+on("smartPalette", smartTools.palette); on("smartBrand", smartTools.brand); on("smartDatasets", smartTools.datasets);
+on("smartBrief", smartTools.fromBrief);
 on("reviewAll", () => agents.all());
 on("slideChecks", () => agents.slides());
 on("agentStatus", () => agents.status());
