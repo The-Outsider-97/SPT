@@ -87,19 +87,25 @@ class Deck:
                 "canReveal": bool(self.location and hasattr(os, "startfile"))}
 
     def replace(self, document):
-        old = getattr(self, "generation", None)
-        self.document = document
-        self.location = document.path
-        self.pending_save = None
-        self.filename = document.path.name if document.path else document.title[:96] + ".spt"
-        self.generation = token_hex(12)
-        self.view = {}
-        self.proposals = {}
-        self.show = None
-        self.show_id = None
-        if old:
-            self.autosave.reset()
-            with self.desk.guard:
+        # Keep generation publication atomic with registry replacement. Shutdown
+        # and a competing lookup cannot see a half-replaced registered session.
+        with self.lock, self.desk.guard:
+            old = getattr(self, "generation", None)
+            if old:
+                self.check_session(old)
+                if self.desk.sessions.get(old) is not self:
+                    raise Conflict("This presentation session is no longer registered.")
+            self.document = document
+            self.location = document.path
+            self.pending_save = None
+            self.filename = document.path.name if document.path else document.title[:96] + ".spt"
+            self.generation = token_hex(12)
+            self.view = {}
+            self.proposals = {}
+            self.show = None
+            self.show_id = None
+            if old:
+                self.autosave.reset()
                 self.desk.sessions.pop(old, None)
                 self.desk.store.protected.discard(old)
                 self.desk.register(self)

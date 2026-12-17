@@ -2,7 +2,7 @@
  "format": 1,
  "built": "2026-12-16T07:15:59+00:00",
  "files": {
-  "spt/src/client/assistant.ts": "6a6e35ae8840bc97a20899a59d00fc4e68d109cbe0878b045390ba71877c8c2b",
+  "spt/src/client/assistant.ts": "774e2bcf008bd749beb528aa1c7e4583db57895731be448666fd0d6bd22ebd3a",
   "spt/src/client/clipboard.ts": "2075114ecdfcd51151bff96364637140bf7729bed9cac3b974603d06cd5b932a",
   "spt/src/client/crop.ts": "65386e175d57bf0dbcd2cafa399fa37655c9836d2d283a1c5315fd3db1a418ee",
   "spt/src/client/data.ts": "b30005d113ba467f0cbeb915783549d542c3d357e661e9d6ecf772b520050c4c",
@@ -24,7 +24,7 @@
   "spt/src/client/player.ts": "da8d6c95ec82160dcd5dc162eb7291e4abac62c411803831c90e078300fa093c",
   "spt/src/client/present.html": "9b9b30712f5c60ca155d5bd1af7d4e594b4be9e7c68c1e4d85378289a5b345ab",
   "spt/src/client/recovery.ts": "2e317d347b52e3b46ba1c32d65870d3aaeb1830c937e130e0a19ebabfe4fa14a",
-  "spt/src/client/review.ts": "e8919dd71c37e103431128a8a6a34e2b4f20244c7e7c3c84ad386df52a132d72",
+  "spt/src/client/review.ts": "ae78141ceb13d990690459626f60b554132aed4bcafe6ca54b60069aa516bf2c",
   "spt/src/client/ribbon.ts": "a024ecbdee559dab7ce9ca2bb476206fe0e9acf1fb38f994ed6ae5a2b821b852",
   "spt/src/client/richtext.ts": "4665073a62b905342c4eb3f6d42debbf72817a4ad37c37ff8da06390eba2f16d",
   "spt/src/client/scene.ts": "81f365a3a75a0f3e7bc9f91136c3287180d4a6f058a75c9525d5551703af3735",

@@ -120,6 +120,7 @@ export function assistant(editor: Editor, parts: Parts) {
     let ok = false;
     await editor.enqueue(async () => {
       const next = await editor.api.post<Applied>(path, { ...editor.version(), slide: editor.model.slide.id, ...body });
+      if (editor.model.generation !== origin) return;
       if (path === "/assistant/outline/apply") editor.select([]);
       editor.render(next);
       const warning = [
@@ -152,9 +153,10 @@ export function assistant(editor: Editor, parts: Parts) {
   /* --------------------------------------------------------------------------------------------- Provenance Agent */
   function history(): Promise<void> {
     return ask("Reading the record.", async () => {
-      const local = await editor.api.get<{ durable: boolean; records: Intent[] }>("/assistant/local-history");
+      const api = editor.api;
+      const local = await api.get<{ durable: boolean; records: Intent[] }>("/assistant/local-history");
       try {
-        const provenance = await editor.api.get<{ intact: boolean; records: Entry[] }>("/assistant/history");
+        const provenance = await api.get<{ intact: boolean; records: Entry[] }>("/assistant/history");
         return { local, provenance, error: "" };
       } catch (e) {
         return { local, provenance: null, error: reasonOf(e) };

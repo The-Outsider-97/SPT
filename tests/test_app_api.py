@@ -208,3 +208,15 @@ def test_normal_startup_reports_nonblocking_client_warning(monkeypatch, capsys, 
     monkeypatch.setattr(cli, "refuse_remote_host", lambda *_: True)
     assert cli.main(["--data-dir", str(tmp_path)]) == 2
     assert "stale build" in capsys.readouterr().err
+
+
+def test_replacement_during_shutdown_does_not_change_registered_generation(tmp_path):
+    desk = Studio(SPTDocument.new("Original"), data_dir=tmp_path)
+    deck = desk.resolve()
+    sid = deck.generation
+    with desk.guard:
+        desk.closing = True
+    with pytest.raises(Conflict):
+        deck.replace(SPTDocument.new("Replacement"))
+    assert desk.sessions == {sid: deck}
+    assert desk.active == sid and deck.generation == sid and deck.document.title == "Original"
