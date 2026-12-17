@@ -132,14 +132,17 @@ function next(): void {
   screen.replaceChildren();
   $("where").textContent = "End of presentation";
 }
-function back(): void {
+function back(returnVisit = false): void {
   if (!started) return;
   const departing=deck.slides[page];
   let reverse=false;
   if (ended) ended = false;
-  else if (part > 0) part--;
+  else if (!returnVisit && part > 0) part--;
   else if (history.length) { [page, part] = history.pop()!; reverse=true; }
-  else return;
+  else {
+    if (returnVisit) $("where").textContent = "There is no previous slide visit to return to.";
+    return;
+  }
   hush();
   if (!muted) void music?.play().catch(() => {});
   const previous=deck.slides[page];
@@ -167,7 +170,8 @@ function follow(id: string, displayed: Scene): void {
   // A morph sample can contain outgoing objects. Only actions belonging to
   // the current authored slide may navigate from it.
   const authored = deck.slides[page]!.scene.commands.find((c) => c.id === id);
-  if (!command?.action || command.action.slide_id !== authored?.action?.slide_id) return;
+  if (!command?.action || !authored?.action || command.action.kind !== authored.action.kind || command.action.slide_id !== authored.action.slide_id) return;
+  if (command.action.kind === "return") return back(true);
   const target = deck.slides.findIndex((p) => p.id === command.action!.slide_id);
   if (target >= 0) visit(target);
 }

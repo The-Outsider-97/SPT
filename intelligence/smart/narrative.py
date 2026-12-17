@@ -127,7 +127,7 @@ def review(doc, ctx, params):
     visible = [s for s in ctx.slides if not s["hidden"]]
     for slide in ctx.slides:
         for e in slide["elements"]:
-            if e.get("action"):
+            if (e.get("action") or {}).get("slide_id"):
                 linked_slides.add(e["action"]["slide_id"])
     for slide in visible:
         sid, number = slide["id"], slide["number"]

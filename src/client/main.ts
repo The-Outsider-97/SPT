@@ -46,6 +46,7 @@ const selection = new Set<string>();
 const drafts = new Set<string>();
 let model: State;
 let appearance: Appearance = { ...DEFAULT_APPEARANCE };
+let historyReturn = false;
 let pending = 0;
 let chain: Promise<void> = Promise.resolve();
 let navigating = false;
@@ -134,7 +135,7 @@ function render(next: State): void {
   $("sizeLabel").textContent = `${canvas.width} × ${canvas.height} pt`;
   surface.style.setProperty("--ratio", String(canvas.width / canvas.height));
   const link = select("linkTarget").value;
-  select("linkTarget").replaceChildren(new Option("No link", ""), ...listLabels());
+  select("linkTarget").replaceChildren(new Option("No link", ""), ...(historyReturn ? [new Option("Return to previous visit", "@return")] : []), ...listLabels());
   if (drafts.has("linkTarget")) select("linkTarget").value = link;
   paintSelection();
   layers.render();
@@ -195,7 +196,7 @@ function paintSelection(): void {
   for (const k of ["italic","underline","strike","wrap"]) check(k,style[k]??(k==="wrap"));
   // Growing is for a text box; a shape keeps its own shape.
   for (const option of select("text_fit").querySelectorAll<HTMLOptionElement>('option[value="grow"]')) option.hidden = option.disabled = o.kind !== "text";
-  field("linkTarget", o.action?.slide_id || "");
+  field("linkTarget", o.action?.kind === "return" ? "@return" : o.action?.slide_id || "");
   field("altText", o.accessibility.alt_text || "");
 }
 /* ------------------------------------------------------------------ edits */
@@ -249,7 +250,10 @@ function draftOperations(): Op[] {
     }
     if (drafts.has("altText")) updates["accessibility"] = { ...o.accessibility, alt_text: input("altText").value || null };
     if (drafts.has("objectLock")) updates["locked"] = input("objectLock").checked;
-    if (drafts.has("linkTarget")) ops.push({ op: "set_slide_link", element_id: o.id, target_slide_id: select("linkTarget").value || null });
+    if (drafts.has("linkTarget")) {
+      const target = select("linkTarget").value;
+      ops.push(target === "@return" && historyReturn ? { op: "set_object_action", element_id: o.id, action: { kind: "return" } } : { op: "set_slide_link", element_id: o.id, target_slide_id: target || null });
+    }
     if (Object.keys(updates).length) ops.push({ op: "update_element", element_id: o.id, updates, unlock: o.locked && updates["locked"] === false });
   }
   return ops;
@@ -738,7 +742,8 @@ ribbonTabs(document.querySelector<HTMLElement>(".ribbon-tabs")!);
 $("themeSlot").replaceWith(theme.el);
 
 async function start(): Promise<void> {
-  const config = await api.get<{ save: SaveState; appearance: Partial<Appearance>; pictures: boolean; effects: EffectName[]; sounds: SoundName[]; formats: ShareFormat[] }>("/config");
+  const config = await api.get<{ save: SaveState; appearance: Partial<Appearance>; pictures: boolean; effects: EffectName[]; sounds: SoundName[]; formats: ShareFormat[]; history_return?: boolean }>("/config");
+  historyReturn = config.history_return === true;
   effects.setUp(config.effects);
   audio.setUp(config.sounds);
   shares.setUp(config.formats);

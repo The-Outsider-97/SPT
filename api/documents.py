@@ -20,7 +20,9 @@ from .routing import check_session, route
 
 @route("GET", "config")
 def config(app, req):
+    from src.utils.presentation_formats.spt_container import FEATURES
     return {
+        "history_return": "history-return-v1" in FEATURES,
         "appearance": app.desk.appearance,
         "pictures": (WRITER_ASSETS / "ico-save.png").is_file(),
         "effects": catalog(),

@@ -170,7 +170,7 @@ def slide_checks(doc, scope):
             # Include all authored links (even currently hidden objects): reachability is
             # a conservative structural check, not a proof of runtime accessibility.
             navigation.append(({"id": slide["id"], "hidden": slide["hidden"]}, {obj["action"]["slide_id"] for obj in slide["elements"]
-                                       if obj.get("action")}))
+                                       if (obj.get("action") or {}).get("slide_id")}))
 
         def flag(field, message, obj=None):
             nonlocal count
