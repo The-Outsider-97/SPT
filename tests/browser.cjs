@@ -279,7 +279,7 @@ const [url,root,stage]=process.argv.slice(2);
     assert.equal(duplicated.slides.length,5);
     assert.equal(duplicated.sections[1].slide_ids.length,2);
     assert.ok(duplicated.sections[1].slide_ids.every(id=>!added.slide_ids.includes(id)));
-    await manager.getByRole("button",{name:"Close",exact:true}).click();
+    await manager.locator(".dialog-actions").getByRole("button",{name:"Close",exact:true}).click();
     await $( "#canvas").focus();await page.keyboard.press("Control+z");
     await until(async()=>(await state()).sections.length===1 && (await state()).slides.length===3);
     const grip=page.getByRole("separator",{name:"Resize slides and templates panel"});
