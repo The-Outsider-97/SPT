@@ -23,6 +23,7 @@ def config(app, req):
     from src.utils.presentation_formats.spt_container import FEATURES
     return {
         "history_return": "history-return-v1" in FEATURES,
+        "declarative_interactions": "declarative-interactions-v1" in FEATURES,
         "appearance": app.desk.appearance,
         "pictures": (WRITER_ASSETS / "ico-save.png").is_file(),
         "effects": catalog(),

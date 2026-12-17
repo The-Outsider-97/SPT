@@ -127,8 +127,12 @@ def review(doc, ctx, params):
     visible = [s for s in ctx.slides if not s["hidden"]]
     for slide in ctx.slides:
         for e in slide["elements"]:
-            if (e.get("action") or {}).get("slide_id"):
-                linked_slides.add(e["action"]["slide_id"])
+            action = e.get("action") or {}
+            if action.get("slide_id"):
+                linked_slides.add(action["slide_id"])
+            elif action.get("kind") == "sequence":
+                for steps in (action["steps"], action.get("else_steps", ())):
+                    linked_slides.update(step["slide_id"] for step in steps if step["op"] == "navigate")
     for slide in visible:
         sid, number = slide["id"], slide["number"]
         texts = [thaw(e) for e in ctx.targets(slide) if e["visible"] and e["kind"] in ("text", "shape") and "paragraphs" in e["payload"]]

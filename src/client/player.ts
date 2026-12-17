@@ -3,6 +3,7 @@
 import { s } from "./kit.js";
 import { frameReader, type FrameParts, draw, setAssetSource, SLIDE_CSS, type Command, type Scene } from "./scene.js";
 import { transitionFrame } from "./transitions.js";
+import { initial, plan, bindScene, type Variable, type Binding } from "./interaction-runtime.js";
 
 interface Cue { asset: string; volume: number; at: number }
 interface Segment { routes?: Record<string,FrameParts[]>; step?: number; frames: (Partial<Command>[] | null)[]; sounds: Cue[] }
@@ -10,7 +11,7 @@ interface Page {
   id: string; hidden: boolean; scene: Scene; segments: Segment[];
   transition: { kind: string; duration: number; direction?: string; sound?: { asset_id: string; volume: number } };
 }
-interface Deck { title: string; step: number; slides: Page[]; assets: Record<string, string>; music: { asset_id: string; volume: number; loop: boolean } | null }
+interface Deck { variables?: Variable[]; bindings?: Binding[]; title: string; step: number; slides: Page[]; assets: Record<string, string>; music: { asset_id: string; volume: number; loop: boolean } | null }
 
 const $ = <T extends Element = HTMLElement>(id: string): T => document.getElementById(id) as unknown as T;
 const deck = JSON.parse($("show").textContent!) as Deck;
@@ -31,6 +32,10 @@ let playing: HTMLAudioElement[] = [];
 let music: HTMLAudioElement | null = null;
 const history: [number, number][] = [];
 let paintVersion = 0;
+const variables = deck.variables ?? [], bindings = deck.bindings ?? [];
+let values = initial(variables), feedback = "";
+let lastPaint: { scene: Scene; outgoing?: Scene; progress: number } | undefined;
+const setFeedback = (message: string) => { $("interactionFeedback").textContent = message; };
 const HISTORY_LIMIT = 1024; // same bound as native SlideShow
 
 /** The scene as it is after `index` samples of a segment. */
@@ -61,6 +66,8 @@ function sound(asset: string, volume: number, after: number): void {
   }, after * 1000));
 }
 function paint(scene: Scene, outgoing?: Scene, progress = 1): void {
+  lastPaint = { scene, outgoing, progress };
+  scene = bindScene(scene, values);
   const { width: w, height: h } = scene.canvas;
   const box = `0 0 ${w} ${h}`;
   screen.setAttribute("viewBox", box);
@@ -110,8 +117,8 @@ function run(outgoing?: Scene, route?: FrameParts[]): void {
   animation = requestAnimationFrame(tick);
   $("where").textContent = `${page + 1} / ${deck.slides.length}`;
 }
-function visit(target: number): void {
-  const outgoing = settled(deck.slides[page]!, part);
+function visit(target: number, previous?: Scene): void {
+  const outgoing = previous ?? bindScene(settled(deck.slides[page]!, part), values);
   const route=deck.slides[page].segments[part].routes?.[deck.slides[target].id];
   history.push([page, part]);
   if (history.length > HISTORY_LIMIT) history.shift();
@@ -126,6 +133,7 @@ function next(): void {
   const target = deck.slides.findIndex((p, i) => i > page && !p.hidden);
   if (target >= 0) return visit(target);
   ended = true;
+  setFeedback("");
   ++paintVersion;
   hush();
   music?.pause();
@@ -144,6 +152,7 @@ function back(returnVisit = false): void {
     return;
   }
   hush();
+  setFeedback(feedback);
   if (!muted) void music?.play().catch(() => {});
   const previous=deck.slides[page];
   const frames=previous.segments[part].routes?.[departing.id];
@@ -171,6 +180,21 @@ function follow(id: string, displayed: Scene): void {
   // the current authored slide may navigate from it.
   const authored = deck.slides[page]!.scene.commands.find((c) => c.id === id);
   if (!command?.action || !authored?.action || command.action.kind !== authored.action.kind || command.action.slide_id !== authored.action.slide_id) return;
+  if (authored.action.kind === "sequence") {
+    try {
+      const result = plan(authored.action, variables, values, feedback, bindings, history.length > 0, part + 1 < deck.slides[page].segments.length);
+      const terminal = result.terminal;
+      const target = terminal?.op === "navigate" ? deck.slides.findIndex(p => p.id === terminal.slide_id) : -1;
+      if (terminal?.op === "navigate" && target < 0) throw Error("Interaction refers to a missing slide.");
+      const previous = target >= 0 ? bindScene(settled(deck.slides[page], part), values) : undefined;
+      values = result.values; feedback = result.feedback; setFeedback(feedback);
+      if (terminal?.op === "navigate") visit(target, previous);
+      else if (terminal?.op === "return") back(true);
+      else if (terminal?.op === "cue") next();
+      else if (lastPaint) paint(lastPaint.scene, lastPaint.outgoing, lastPaint.progress);
+    } catch (e) { setFeedback(e instanceof Error ? e.message : String(e)); }
+    return;
+  }
   if (command.action.kind === "return") return back(true);
   const target = deck.slides.findIndex((p) => p.id === command.action!.slide_id);
   if (target >= 0) visit(target);

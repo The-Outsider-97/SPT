@@ -416,7 +416,7 @@ export function draw(scene, { selection, activate, gridStep } = {}) {
             node.classList.add("show-link");
             node.setAttribute("role", "link");
             node.setAttribute("tabindex", "0");
-            node.setAttribute("aria-label", c.accessibility.alt_text || textOf(c.payload).trim() || (c.action.kind === "return" ? "Return to previous visit" : c.name || "Go to linked slide"));
+            node.setAttribute("aria-label", c.accessibility.alt_text || textOf(c.payload).trim() || (c.action.kind === "return" ? "Return to previous visit" : c.action.kind === "sequence" ? c.name || "Activate interaction" : c.name || "Go to linked slide"));
             node.addEventListener("click", (e) => { e.stopPropagation(); activate(c.id); });
             node.addEventListener("keydown", (e) => {
                 if (e.key !== "Enter" && e.key !== " ")

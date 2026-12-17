@@ -169,8 +169,13 @@ def slide_checks(doc, scope):
         if scope.kind == "deck":
             # Include all authored links (even currently hidden objects): reachability is
             # a conservative structural check, not a proof of runtime accessibility.
-            navigation.append(({"id": slide["id"], "hidden": slide["hidden"]}, {obj["action"]["slide_id"] for obj in slide["elements"]
-                                       if (obj.get("action") or {}).get("slide_id")}))
+            from src.utils.presentation_formats.spt_container import FEATURES
+            if "declarative-interactions-v1" in FEATURES:
+                from src.utils.presentation_formats.spt_interactions import targets
+                links = set().union(*(targets(obj.get("action")) for obj in slide["elements"]))
+            else:
+                links = {obj["action"]["slide_id"] for obj in slide["elements"] if (obj.get("action") or {}).get("slide_id")}
+            navigation.append(({"id": slide["id"], "hidden": slide["hidden"]}, links))
 
         def flag(field, message, obj=None):
             nonlocal count

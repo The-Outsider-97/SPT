@@ -25,7 +25,7 @@ PPTX_TYPE = "application/vnd.openxmlformats-officedocument.presentationml.presen
 # id: (label, file ending, "pictures" if the editor has to draw the slides, what is not kept)
 FORMATS = {
     "spt": ("SLAI Presentation", ".spt", False, []),
-    "pdf": ("PDF", ".pdf", True, ["Animations, transitions and sound", "Selectable text: each page is a picture", "Interactive slide navigation and visit-history returns"]),
+    "pdf": ("PDF", ".pdf", True, ["Animations, transitions and sound", "Selectable text: each page is a picture", "Interactive slide navigation, session actions and variables; bindings use authored fallback"]),
     "pptx": (
         "PowerPoint",
         ".pptx",
@@ -38,19 +38,20 @@ FORMATS = {
             "Flip and Spin transitions",
             "Morph transitions use Fade. Object morphs retain the authored objects only.",
             "SPT visit-history returns (ordinary supported slide links are preserved).",
+            "Conditional actions and session variables; bound objects retain authored fallback text and visibility.",
         ],
     ),
     "web": (
         "Web page that plays the show",
         ".html",
         False,
-        ["Editing: it is for watching", "Speaker notes are left out"],
+        ["Editing: it is for watching", "Speaker notes are left out", "Authored session definitions and feedback are included; do not put secrets in them"],
     ),
-    "png": ("Pictures (PNG)", ".png", True, ["Animations, transitions and sound", "Interactive slide navigation and visit-history returns"]),
-    "md": ("Outline (text and notes)", ".md", False, ["Pictures, layout, animations and sound", "Interactive slide navigation and visit-history returns"]),
+    "png": ("Pictures (PNG)", ".png", True, ["Animations, transitions and sound", "Interactive slide navigation, session actions and variables; bindings use authored fallback"]),
+    "md": ("Outline (text and notes)", ".md", False, ["Pictures, layout, animations and sound", "Interactive slide navigation, session actions and variables; bindings use authored fallback"]),
 }
 _MODULES = (("spt:dom", "tools/web/src/dom.js"), ("spt:scene", "spt/src/client/scene.js"), ("spt:paint", "spt/src/client/paint.js"),
-            ("spt:textmodel", "spt/src/client/textmodel.js"), ("spt:transitions", "spt/src/client/transitions.js"), ("spt:player", "spt/src/client/player.js"))
+            ("spt:textmodel", "spt/src/client/textmodel.js"), ("spt:transitions", "spt/src/client/transitions.js"), ("spt:player", "spt/src/client/player.js"), ("spt:interaction-runtime", "spt/src/client/interaction-runtime.js"))
 
 
 def formats():
@@ -252,13 +253,22 @@ def _segments(document, slide_id, timeline, budget=None):
 
 def show_data(document):
     slides, images, sounds = [], set(), set()
+    variables = getattr(document, "session_variables", [])
+    bindings = []
+    from src.utils.presentation_formats.spt_container import FEATURES
+    if "declarative-interactions-v1" in FEATURES:
+        from src.utils.presentation_formats.spt_interactions import targets as action_targets
+    else:
+        def action_targets(action):
+            return {action["slide_id"]} if action and action.get("slide_id") else set()
     budget = [120000, 32 * 1024 * 1024]
     order = [s["id"] for s in document.query_slides(limit=None)]
     music = document.music
     if music:
         sounds.add(music["asset_id"])
     for slide_id in order:
-        slide = document.slide_details(slide_id, include_elements=False)
+        slide = document.slide_details(slide_id)
+        bindings.extend(e["session_binding"] for e in slide["elements"] if "session_binding" in e)
         scene = document.compile_slide(slide_id, authored=True)
         segments = _segments(document, slide_id, slide["timeline"], budget)
         for command in scene["commands"]:
@@ -282,7 +292,7 @@ def show_data(document):
     # A click can branch from any completed segment, including a hidden slide.
     by_id = {page["id"]: page for page in slides}
     for i, page in enumerate(slides):
-        links = {c["action"]["slide_id"] for c in page["scene"]["commands"] if (c.get("action") or {}).get("slide_id")}
+        links = set().union(*(action_targets(c.get("action")) for c in page["scene"]["commands"]))
         following = next((p["id"] for p in slides[i+1:] if not p["hidden"]), None)
         targets = {k for k in links | {following} if k in by_id and by_id[k]["transition"]["kind"] == "morph"}
         if not targets:
@@ -306,7 +316,7 @@ def show_data(document):
     for asset in sorted(sounds):
         mime, raw = document.audio_asset(asset)
         assets[asset] = f"data:{mime};base64,{b64encode(raw).decode('ascii')}"
-    return {"title": document.title, "step": STEP, "slides": slides, "assets": assets, "music": music}
+    return {"title": document.title, "step": STEP, "slides": slides, "assets": assets, "music": music, "variables": variables, "bindings": bindings}
 
 
 def _module(client_dir, path):
@@ -315,7 +325,7 @@ def _module(client_dir, path):
         source = (client_dir / "js" / path).read_text(encoding="utf-8")
     except OSError as exc:
         raise DependencyMissing("The web page needs SPT's built client (dist). Run: npm run build") from exc
-    names = {"./kit.js": "spt:dom", "./scene.js": "spt:scene", "./paint.js": "spt:paint", "./textmodel.js": "spt:textmodel", "./transitions.js": "spt:transitions"}
+    names = {"./kit.js": "spt:dom", "./scene.js": "spt:scene", "./paint.js": "spt:paint", "./textmodel.js": "spt:textmodel", "./transitions.js": "spt:transitions", "./interaction-runtime.js": "spt:interaction-runtime"}
     for old, new in names.items():
         source = source.replace(f'from "{old}"', f'from "{new}"')
     left = re.findall(r'from "(\./[^"]+)"', source)
@@ -352,7 +362,7 @@ html, body {{ margin: 0; height: 100%; background: #000; color: #eee; font: 15px
 <svg id="screen" role="group" aria-label="Current slide" tabindex="0"></svg>
 <button id="start" type="button">Start presentation</button>
 <div id="bar">
-<button type="button" id="back" aria-label="Back">&#8592;</button><span id="where" role="status"></span>
+<button type="button" id="back" aria-label="Back">&#8592;</button><span id="where" role="status"></span><span id="interactionFeedback" role="status" aria-live="polite"></span>
 <button type="button" id="next" aria-label="Next">&#8594;</button>
 <button type="button" id="sound" aria-pressed="true">Sound</button>
 <button type="button" id="full">Full screen</button>
