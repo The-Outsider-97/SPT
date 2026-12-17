@@ -65,7 +65,7 @@ export function commandRegistry(contextReason: () => string | undefined, report:
         label: c.info!.label, category: c.info!.category,
         description: [c.info!.description, c.info!.shortcut].filter(Boolean).join(" · "),
         search: [c.id, c.info!.label, c.info!.category, c.info!.description, c.info!.shortcut, c.info!.aliases].join(" "),
-        run: () => execute(c.id), reason: c.reason,
+        run: (): unknown => execute(c.id), reason: c.reason,
       })).concat(resources.map(r => ({ ...r, search: [r.label, r.description, r.category].join(" "), reason: r.reason ?? (() => undefined) })));
       const matching = rows.filter(r => (category.value === "All" || r.category === category.value) && matches(r.search));
       const shown = matching.slice(0, 100);
