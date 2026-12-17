@@ -15,7 +15,8 @@ WHERE = {
     "deck": "Presentation title", "title": "Title", "text": "Text", "notes": "Speaker notes",
     "alt": "Image description", "table": "Table", "category": "Chart category", "series": "Chart series",
     "equation": "Equation", "comment": "Comment", "name": "Object name", "source": "Source file",
-    "slide": "Slide", "object": "Object",
+    "slide": "Slide", "object": "Object", "chart_value": "Chart value", "chart_title": "Chart title",
+    "chart_unit": "Chart unit", "chart_point": "Chart point",
 }
 
 
@@ -61,7 +62,9 @@ def location(item):
         label += f" · row {item['entry'] + 1}, column {item['line'] + 1}"
     elif where == "notes" and (item.get("entry") or item.get("line")):
         label += f" · note {item['entry'] + 1}, line {item['line'] + 1}"
-    elif where in {"category", "series", "text", "comment"} and item.get("line"):
+    elif where in {"chart_value", "chart_point"}:
+        label += f" · series {item['entry'] + 1}, value {item['line'] + 1}"
+    elif where in {"category", "series", "text", "comment", "chart_unit"} and item.get("line"):
         label += f" · {item['line'] + 1}"
     return {
         "where": label, "field": where, "element_id": item["element_id"],
@@ -115,8 +118,20 @@ def deck_texts(doc, *, alt_text=False, privacy=False, scope=Scope()):
                             value = str(value)
                         add("table", value, obj, column, row)
             elif obj["kind"] == "chart":
+                if privacy:
+                    add("chart_title", payload.get("title"), obj)
                 for pos, series in enumerate(payload["series"]):
                     add("series", series.get("name"), obj, pos)
+                    if privacy:
+                        add("chart_unit", series.get("unit"), obj, pos)
+                        for index, value in enumerate(series.get("values", ())):
+                            if type(value) in (int, float):
+                                add("chart_value", str(value), obj, index, pos)
+                        for index, point in enumerate(series.get("points", ())):
+                            # Separate coordinates so the detector does not mistake a separator for data.
+                            for coordinate, value in enumerate(point):
+                                if type(value) in (int, float):
+                                    add("chart_point", str(value), obj, index * 2 + coordinate, pos)
                 categories = payload.get("categories")
                 if isinstance(categories, list):
                     for pos, value in enumerate(categories):
