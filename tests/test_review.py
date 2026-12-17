@@ -359,7 +359,7 @@ def test_provenance_mirror_failure_is_distinct_from_corrupt_ledger(tmp_path):
 
         def record_audit_event(self, ledger, **fields):
             self.recorded = fields
-            return {"record": {key: fields[key] for key in ("event_id", "kind", "subject", "revision")},
+            return {"record": {key: fields[key] for key in ("event_id", "kind", "subject", "revision", "actor", "payload")},
                     "mirrored": False, "mirror_error": "internal details"}
 
     agent = Provenance()
@@ -510,3 +510,125 @@ def test_audit_outcome_cannot_record_impossible_revision():
     store.assistant_outcome("event", "applied", doc.revision + 1)
     with pytest.raises(Conflict):
         store.assistant_outcome("event", "rejected")
+
+def test_queued_proofread_revalidates_before_invoking_provider(monkeypatch):
+    captured = Event()
+
+    class NeverCalled(Checker):
+        def check(self, *args, **kwargs):
+            pytest.fail("Obsolete document text must not be sent to a provider")
+
+    app = studio(SPTDocument.new("tset"), NeverCalled())
+    original = app.assistant.proofread
+
+    def signal(*args, **kwargs):
+        captured.set()  # the route has already collected its immutable revision binding
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(app.assistant, "proofread", signal)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with app.assistant.lock:
+            pending = pool.submit(server.proofread, app, request(app))
+            assert captured.wait(5)
+            with app.lock:
+                app.document.add_slide("New")
+        with pytest.raises(Conflict):
+            pending.result(timeout=5)
+    assert not app.proposals
+    assert app.assistant.hub.health()["calls"] == 0
+
+
+def test_provider_queue_timeout_releases_admission_slot(monkeypatch):
+    from applications.spt import assistant as assistant_module
+
+    monkeypatch.setattr(assistant_module, "MAX_QUEUE_WAIT", 0.01)
+    assistant = Assistant()
+
+    def queued():
+        with assistant._admitted():
+            pytest.fail("The occupied provider lock must not admit this request")
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with assistant.lock:
+            with pytest.raises(BadRequest, match="queue timed out"):
+                pool.submit(queued).result(timeout=5)
+    acquired = 0
+    try:
+        for _ in range(4):
+            assert assistant._admission.acquire(blocking=False)
+            acquired += 1
+        assert not assistant._admission.acquire(blocking=False)
+    finally:
+        for _ in range(acquired):
+            assistant._admission.release()
+
+
+def test_privacy_stops_before_submitting_further_batches_after_edit():
+    class EditDuringScan(Scan):
+        calls = 0
+
+        def identify_entities(self, payload):
+            self.calls += 1
+            if self.calls != 1:
+                pytest.fail("No further batch should leave the stale snapshot")
+            with app.lock:
+                app.document.add_slide("New")
+            return super().identify_entities(payload)
+
+    detector = EditDuringScan()
+    app = privacy_app(detector)
+    with pytest.raises(Conflict):
+        server.privacy(app, request(app))
+    assert detector.calls == 1
+    assert app.assistant.hub.health()["calls"] == 1
+
+
+@pytest.mark.parametrize("payload", [None, "invalid", {"documents": []},
+                                     {"documents": [None]}, {"documents": [{}, {}]}])
+def test_reader_rejects_malformed_single_document_contract(payload):
+    class Reader:
+        def perform_task(self, task):
+            return {"status": "ok", "payload": payload}
+
+    app = studio(SPTDocument.new(), reader_agent=SimpleNamespace(ReaderAgent=lambda *_: Reader()))
+    req = request(app)
+    req.str_query = lambda *a, **k: "deck.md"
+    req.bytes = lambda _: b"# Hello"
+    with pytest.raises(BadRequest, match="invalid single-document result"):
+        server.read_document(app, req)
+    assert not app.proposals
+    assert app.assistant.hub.health()["operations"][0]["failures"] == 1
+
+
+def test_proofread_proposal_digest_includes_exact_selection():
+    doc = SPTDocument.new()
+    sid = doc.query_slides()[0]["id"]
+    doc.add_text(sid, "tset", BOX)
+    eid = doc.slide_details(sid)["object_ids"][0]
+    app = studio(doc)
+    report = server.proofread(app, request(app, scope="selection", slide=sid, element_ids=[eid]))
+    stored = app.proposals["language", report["report_id"]]
+    assert stored["envelope"]["content"]["selection"] == {"slide": sid, "element_ids": [eid]}
+    stored["selection"]["element_ids"].append("foreign")
+    with pytest.raises(Conflict):
+        correct(app, report, *report["issues"])
+    assert doc.slide_details(sid)["object_ids"] == [eid]
+
+@pytest.mark.parametrize("field", ["actor", "payload"])
+def test_provenance_receipt_must_match_actor_and_approved_payload(tmp_path, field):
+    class Provenance:
+        def audit_ledger(self, path):
+            return self
+
+        def record_audit_event(self, ledger, **fields):
+            record = dict(fields)
+            record[field] = {"unexpected": True}
+            return {"record": record, "mirrored": True}
+
+    app = studio(SPTDocument.new("tset"), provenance_agent=SimpleNamespace(ProvenanceAgent=lambda *_: Provenance()))
+    app.assistant.data_dir = tmp_path
+    report = server.proofread(app, request(app))
+    state = correct(app, report, *report["issues"])
+    assert state["audit"]["recorded"] is False
+    assert state["audit"]["local"] == "applied"
+    assert app.document.title == "test"
