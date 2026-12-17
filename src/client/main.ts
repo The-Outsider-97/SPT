@@ -639,6 +639,7 @@ function reveal(section: string, id: string): void {
 const commandInfo: Record<string, CommandInfo> = {
   addSlide: { label: "Add slide", category: "Slides", aliases: "new page" },
   duplicateSlide: { label: "Duplicate slide", category: "Slides" },
+  removeSlide: { label: "Delete slide", category: "Slides", description: "Confirm deletion and possible link removal" },
   insertText: { label: "Insert text box", category: "Insert", aliases: "type write" },
   insertShape: { label: "Insert shape", category: "Insert" },
   insertImage: { label: "Insert image", category: "Insert", aliases: "picture photo" },
@@ -659,7 +660,8 @@ const commandInfo: Record<string, CommandInfo> = {
 const commands = commandRegistry(() => !model ? "No presentation is open." : undefined, message);
 const on = (id: string, run: () => unknown) => commands.register(id, run, button(id), commandInfo[id]);
 function commandSearch(): void {
-  if (!model || homePage.visible()) return;
+  if (!model || homePage.visible()) { message("Open a presentation in the editor to search its commands and content."); return; }
+  if (pending) { message("Finish the pending edit before opening command search."); return; }
   const generation = model.generation, slide = model.slide.id;
   const current = () => model.generation === generation && model.slide.id === slide && !homePage.visible() && pending === 0;
   commands.palette([
@@ -700,7 +702,7 @@ on("privacyCheck", () => agents.privacy());
 on("agentChanges", () => agents.history());
 on("addSlide", () => addSlide(false));
 on("duplicateSlide", () => addSlide(true));
-on("removeSlide", () => edit([{ op: "remove_slide", slide_id: model.slide.id }], {}, []));
+on("removeSlide", () => slides.remove(model.slide));
 on("moveMenu", () => {
   const at = model.slides.findIndex((s) => s.id === model.slide.id);
   openMenu($("moveMenu"), [
@@ -723,8 +725,8 @@ on("arrangeMenu", () => openMenu($("arrangeMenu"), [
 ], { label: "Order" }));
 on("deleteObject", removeObjects);
 on("groupMenu", () => openMenu($("groupMenu"), [
-  { label: "Group", icon: "grid", title: "Ctrl+G", disabled: !canGroup(chosen()), run: () => void group() },
-  { label: "Ungroup", icon: "layout", title: "Ctrl+Shift+G", disabled: !canUngroup(chosen()), run: () => void ungroup() },
+  { label: "Group", icon: "grid", title: "Ctrl+G", disabled: !canGroup(chosen()), run: () => commands.execute("groupObjects") },
+  { label: "Ungroup", icon: "layout", title: "Ctrl+Shift+G", disabled: !canUngroup(chosen()), run: () => commands.execute("ungroupObjects") },
 ], { label: "Group" }));
 on("undo", () => history("undo"));
 on("redo", () => history("redo"));
