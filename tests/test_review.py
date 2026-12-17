@@ -431,3 +431,21 @@ def test_unresolved_intent_is_not_reported_as_finalized(monkeypatch):
     assert state["audit"]["local"] == "pending"
     assert app.document.title == "test"
     assert app.store.assistant_history(app.document.document_id)[0]["status"] == "pending"
+
+
+def test_assistant_admission_is_bounded_and_releases_after_exception():
+    assistant = Assistant()
+    for _ in range(4):
+        assert assistant._admission.acquire(blocking=False)
+    try:
+        with pytest.raises(BadRequest, match="busy"):
+            with assistant._admitted():
+                pytest.fail("A fifth request cannot enter")
+    finally:
+        for _ in range(4):
+            assistant._admission.release()
+    with pytest.raises(ValueError):
+        with assistant._admitted():
+            raise ValueError("provider failed")
+    with assistant._admitted():
+        pass
