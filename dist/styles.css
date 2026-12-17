@@ -493,3 +493,16 @@ dialog.morph-editor {width:min(69rem,95vw);max-width:95vw;max-height:92vh;paddin
 /* Keep names readable in the narrow panel: the pencil and lock show on hover, selection, focus, or when switched on. */
 .layer-row:not(:hover):not(.selected):not(:focus-within) .layer-btn.pencil[aria-pressed=false],
 .layer-row:not(:hover):not(.selected):not(:focus-within) .layer-btn.lock[aria-pressed=false] { display: none; }
+
+/* Smart authoring */
+.smart-changes { max-height: 30vh; }
+.smart-pictures { display: grid; gap: .75rem; margin: .75rem 0; max-height: 42vh; overflow: auto; }
+.smart-pictures:empty { display: none; }
+.smart-pair { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; }
+.smart-pair figure { margin: 0; display: grid; gap: .3rem; min-width: 0; }
+.smart-pair figcaption { font-size: .8rem; color: var(--muted); }
+.smart-slide, .smart-new { width: 100%; height: auto; border: 1px solid var(--border); background: #fff; }
+.smart-new { aspect-ratio: 16 / 9; display: grid; place-items: center; }
+.smart-datasets { display: grid; gap: .75rem; }
+.smart-csv { width: 100%; font-family: ui-monospace, monospace; font-size: .85rem; resize: vertical; white-space: pre; }
+@media (max-width: 640px) { .smart-pair { grid-template-columns: 1fr; } }

@@ -19,6 +19,20 @@ const lettering=["font_size","font_weight","font_family","text_color","italic","
 const styleMap: Record<string,string>={fill_color:"fill",stroke_color:"stroke",text_color:"color"};
 const defaults: Record<string,any>={font_family:"Arial",font_size:24,font_weight:400,opacity:1,stroke_width:1,stroke_color:"#26394a",
   fill_color:"#427865",text_color:"#172c25",italic:false,underline:false,strike:false,line_spacing:1.15,pivot_x:.5,pivot_y:.5};
+/** Effect values the format animates one number at a time: where each one starts from when the object has no such effect yet. */
+const effects: Record<string,[string,string,number]>={shadow_x:["shadow","x",0],shadow_y:["shadow","y",4],shadow_blur:["shadow","blur",8],
+  shadow_opacity:["shadow","opacity",.35],glow_radius:["glow","radius",8],glow_opacity:["glow","opacity",.6],
+  reflection_opacity:["reflection","opacity",.35],blur_radius:["blur","radius",0],
+  adjust_brightness:["adjust","brightness",0],adjust_contrast:["adjust","contrast",0],adjust_saturation:["adjust","saturation",0],adjust_grayscale:["adjust","grayscale",0],
+  gradient_angle:["fill_paint","angle",0],gradient_cx:["fill_paint","cx",.5],gradient_cy:["fill_paint","cy",.5],gradient_r:["fill_paint","r",.75]};
+function paintProperties(item:Item, style:Record<string,any>|undefined): string[] {
+  const out:string[]=[];
+  if(item.kind==="shape" || (item.kind==="sdrw" && outlineOf(item))) out.push("fill_opacity","stroke_opacity");
+  if(item.kind==="shape" && style?.fill_paint) out.push("gradient_angle","gradient_cx","gradient_cy","gradient_r");
+  if(["shape","text","image"].includes(item.kind)) out.push("shadow_x","shadow_y","shadow_blur","shadow_opacity","glow_radius","glow_opacity","reflection_opacity","blur_radius");
+  if(item.kind==="image") out.push("adjust_brightness","adjust_contrast","adjust_saturation","adjust_grayscale");
+  return out;
+}
 type Patch = Partial<Command>[];
 interface PathInfo {ok:boolean; problem:string|null; recipe:boolean}
 interface Preview {core?:Patch; paths?:Record<string,PathInfo>; starts: Record<string,number>; duration:number; frame:Patch; frames:Patch[]; step:number}
@@ -55,6 +69,9 @@ export function timeline(editor:Editor, finish:()=>void, stopFX:()=>void, handle
     if (p==="geometry") return c?.geometry || outlineOf(item);
     const value=(c?.bounds as any)?.[p] ?? (c?.transform as any)?.[p] ?? c?.style[styleMap[p]||p];
     if (p==="font_weight" && c?.style.bold && !value) return 700;
+    const effect=effects[p];
+    if (effect) return (c?.style[effect[0]] as any)?.[effect[1]] ?? value ?? effect[2];
+    if (p==="fill_opacity" || p==="stroke_opacity") return value ?? 1;
     return value ?? defaults[p] ?? 0;
   };
   function position(t:number) {
@@ -310,6 +327,7 @@ export function timeline(editor:Editor, finish:()=>void, stopFX:()=>void, handle
       if(item?.kind==="shape" && item.payload.shape==="rectangle" && !item.payload.geometry) properties.push("corner_radius");
       if(item && ["shape","text"].includes(item.kind)) properties.push(...lettering);
       if(item && outlineOf(item)) properties.push("geometry");
+      if(item) properties.push(...paintProperties(item,editor.model.scene.commands.find(c=>c.id===item.id)?.style));
       prop.replaceChildren(...properties.map(k=>new Option(k.replaceAll("_"," "),k)));
     }
     const version=slide+":"+editor.model.revision+":"+id;
