@@ -90,7 +90,17 @@ export function slideList(editor: Editor, list: HTMLElement, copies: Clipboard) 
     return other ? move(id, other.id, delta > 0) : Promise.resolve();
   }
 
-  const remove = (slide: SlideRef) => editor.edit([{ op: "remove_slide", slide_id: slide.id, unlink: true }]);
+  async function remove(slide: SlideRef): Promise<void> {
+    if (editor.model.slides.length <= 1) return;
+    const generation = editor.model.generation, revision = editor.model.revision;
+    const confirmed = await confirmDialog({ title: "Delete slide?", message: "Delete “" + slide.title + "”?",
+      detail: "Links to this slide may be removed. You can undo the deletion.", confirmLabel: "Delete slide", danger: true });
+    if (!confirmed) return;
+    if (editor.model.generation !== generation || editor.model.revision !== revision || !slideOf(slide.id) || editor.model.slides.length <= 1) {
+      editor.message("The presentation changed. Review the slide and try again.", true); return;
+    }
+    await editor.edit([{ op: "remove_slide", slide_id: slide.id, unlink: true }]);
+  }
   const hide = (slide: SlideRef) => editor.edit([{ op: "update_slide", slide_id: slide.id, updates: { hidden: !slide.hidden } }]);
   const duplicate = (slide: SlideRef) => editor.edit(
     [{ op: "duplicate_slide", slide_id: slide.id, index: position(slide.id) + 1 }], { select_added_slide: true }, []);
@@ -221,6 +231,7 @@ export function slideList(editor: Editor, list: HTMLElement, copies: Clipboard) 
     });
     observer = observed;
     const selected = editor.model.slide.id;
+    const previousCurrent = list.querySelector<HTMLButtonElement>('[aria-current="true"]')?.closest<HTMLElement>("li[data-slide]")?.dataset["slide"];
     const hadFocus = list.contains(document.activeElement);
     const focusedId = hadFocus ? (document.activeElement as Element).closest<HTMLElement>("li[data-slide]")?.dataset["slide"] : undefined;
     list.replaceChildren(...editor.model.slides.map((slide, i) => {
@@ -241,9 +252,9 @@ export function slideList(editor: Editor, list: HTMLElement, copies: Clipboard) 
     const current = list.querySelector<HTMLButtonElement>('[aria-current="true"]');
     current?.scrollIntoView({ block: "nearest" });
     if (hadFocus) {
-      const restored = focusedId ? list.querySelector<HTMLButtonElement>(`li[data-slide="${CSS.escape(focusedId)}"] button`) : null;
+      const restored = focusedId && previousCurrent === selected ? list.querySelector<HTMLButtonElement>(`li[data-slide="${CSS.escape(focusedId)}"] button`) : null;
       (restored ?? current)?.focus({ preventScroll: true });
     }
   }
-  return { render, shift, picks, preview };
+  return { render, shift, picks, preview, remove };
 }
