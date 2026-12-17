@@ -17,6 +17,14 @@ python -m applications.spt applications/spt/examples/morph-studio.spt
 
 Use a working SLAI Python environment. Include `jsonschema` and `Pillow`. The built browser client is included. Node and TypeScript are needed only for development. Optional assistant features require their own dependencies. File-based recovery and drawing imports run locally.
 
+## Command palette
+
+In the editor, click the search icon in the title bar, choose **Menu → Command palette**, or press **Ctrl/Cmd+K** outside text fields. Type an action, alias, slide title or current-slide object name. Filter by category. Recent commands appear first during the session; presentation content is not persisted in a search index. Use Tab or Up/Down to reach a result and Enter to activate it, or click it. Highlighting alone never runs an action. Unavailable results explain why they cannot run. Search shows up to 100 matches; narrow the query to find more.
+
+The palette uses the current document and slide. An edit or document change can invalidate navigation; reopen the palette if requested. Hidden objects can be revealed in Objects & Layers before selection. Locked objects can be located but cannot be moved or deleted by the registered editing shortcuts. Home retains its separate presentation search.
+
+Deleting a slide from the ribbon, thumbnail menu or Delete on a focused thumbnail asks for confirmation because incoming links may be removed. Cancel keeps the slide intact; use Undo to restore an applied deletion.
+
 ## Work across presentations
 
 **Menu → Open** accepts several `.spt` files at once. You can also drop files on the tab strip. Press **+** for a blank presentation. The editor supports up to 32 tabs. Opening an identical source again under the same name focuses its existing tab and preserves edits. For an independent copy, right-click the tab and choose **Duplicate presentation**. A copy starts with its own document identity and no write destination.
