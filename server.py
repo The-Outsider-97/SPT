@@ -3,6 +3,9 @@
 import json
 import os
 import re
+import sqlite3
+from copy import deepcopy
+from time import monotonic
 from hashlib import sha256
 from contextlib import contextmanager, nullcontext
 from functools import wraps
@@ -54,6 +57,12 @@ UPLOAD_LIMIT = 64 * 1024 * 1024
 MOTION_FRAMES = 1800  # longer previews use fewer samples per second
 MOTION_LAYER = frozenset({"shift_x", "shift_y", "zoom", "spin", "path_x", "path_y", "path_turn"})
 ROUTES = Router()
+PROPOSAL_TTL = 15 * 60  # process-local, never restored as an approval
+
+
+def _digest(value):
+    return sha256(json.dumps(value, sort_keys=True, ensure_ascii=False,
+                             separators=(",", ":"), allow_nan=False).encode("utf-8")).hexdigest()
 
 
 class Studio(Sessions):
@@ -134,7 +143,8 @@ class Deck:
     def state(self, selected=None):
         doc = self.document
         self.autosave.changed()
-        self.proposals = {k: v for k, v in self.proposals.items() if v["revision"] == doc.revision}
+        self.proposals = {k: v for k, v in self.proposals.items()
+                          if v["revision"] == doc.revision and v["expires"] > monotonic()}
         slides = doc.query_slides(limit=None)
         if selected not in {s["id"] for s in slides}:
             selected = slides[0]["id"]
@@ -175,16 +185,68 @@ class Deck:
     def remember(self, version, kind, value):
         """Publish only against the exact deck snapshot used by an agent. Called under the studio lock."""
         self.check(version)
-        self.proposals[kind, value["id"]] = {**value, "revision": self.document.revision}
+        # A browser's explicit Apply is a one-shot approval of its selected subset,
+        # not permission for an agent to generate new operations or change the scope.
+        content = deepcopy(value)
+        envelope = {"kind": kind, "document": self.document.document_id,
+                    "generation": self.generation, "revision": self.document.revision,
+                    "content": content}
+        self.proposals[kind, value["id"]] = {
+            **content, "revision": self.document.revision, "envelope": envelope,
+            "digest": _digest(envelope), "expires": monotonic() + PROPOSAL_TTL,
+        }
         while len(self.proposals) > 4:
             del self.proposals[next(iter(self.proposals))]
 
     def proposal(self, data, kind, key):
         self.check(data)
         value = self.proposals.get((kind, data.get(key)))
-        if not value or value["revision"] != self.document.revision:
+        if not value or value["revision"] != self.document.revision or value["expires"] <= monotonic():
+            self.proposals.pop((kind, data.get(key)), None)
             raise Conflict("This proposal is no longer current. Run the check or read the document again.")
+        envelope = value["envelope"]
+        content = {k: v for k, v in value.items() if k not in {"envelope", "digest", "expires"}}
+        if (envelope["document"] != self.document.document_id or envelope["generation"] != self.generation
+                or envelope["revision"] != self.document.revision or envelope["kind"] != kind
+                or _digest(envelope) != value["digest"]
+                or content != {**envelope["content"], "revision": envelope["revision"]}):
+            raise Conflict("This proposal is no longer valid.")
         return value
+
+    def apply_assistant(self, proposal, operations, kind, actor):
+        """Validate on a native snapshot, then write a local audit intent before applying.
+        Called only under the deck lock by the existing authenticated Apply routes.
+        This is a local user approval boundary, not a SLAI Governance authorization.
+        """
+        doc = self.document
+        before = doc.revision
+        with doc.snapshot() as candidate:
+            candidate.apply(operations, expected_revision=before)
+        if proposal["expires"] <= monotonic():
+            raise Conflict("This proposal expired during validation.")
+        event = token_hex(16)
+        store = self.desk.store
+        try:
+            store.assistant_intent(event, doc.document_id, self.generation, before, kind,
+                                   proposal["digest"], _digest(operations), actor)
+        except sqlite3.Error as exc:
+            raise BadRequest("Could not persist the assistant audit intent; no changes were applied.") from exc
+        try:
+            doc.apply(operations, expected_revision=before, operation_id=event)
+        except Exception:
+            try:
+                store.assistant_outcome(event, "rejected")
+            except (sqlite3.Error, Conflict):
+                pass  # pending intent remains visible; do not mask the original rejection
+            raise
+        # A crash or persistence error here is an unresolved intent, not proof of
+        # a committed or saved deck. Never automatically reapply pending operations.
+        try:
+            store.assistant_outcome(event, "applied", doc.revision)
+            local = "applied"
+        except (sqlite3.Error, Conflict):
+            local = "pending"
+        return event, local
 
     def check(self, data):
         if self.closed or data.get("generation") != self.generation or str(data.get("revision")) != str(
@@ -1213,7 +1275,7 @@ def add_outline(app, req):
         doc = app.document
         before = doc.revision
         operations, added = _outline_operations(doc, outline, picks, data.get("slide"))
-        doc.apply(operations, expected_revision=before)
+        event, local = app.apply_assistant(outline, operations, "slides.imported", "slai.reader_agent")
         app.show = None
         state, deck, after = app.state(added[0]), doc.document_id, doc.revision
     state["audit"] = app.assistant.record(
@@ -1223,8 +1285,11 @@ def add_outline(app, req):
         before,
         after,
         {"source": outline["name"], "sha256": outline["sha256"], "slides": len(added),
-         "pages": [i + 1 for i in picks], "partial": bool(outline.get("partial") or outline.get("truncated"))},
+         "pages": [i + 1 for i in picks], "partial": bool(outline.get("partial") or outline.get("truncated")),
+         "proposal_digest": outline["digest"]},
+        event_id=event,
     )
+    state["audit"].update(local=local, event_id=event)
     return state
 
 
@@ -1334,15 +1399,18 @@ def correct(app, req):
         doc = app.document
         before = doc.revision
         operations, count = corrections(doc, report, data.get("fixes"))
-        doc.apply(operations, expected_revision=before)
+        actor = "slai.language_agent" if any(p.startswith("SLAI ") for p in report["providers"]) else "slai.writer"
+        event, local = app.apply_assistant(report, operations, "text.corrected", actor)
         app.show = None
         state, deck, after = app.state(data.get("slide")), doc.document_id, doc.revision
     state["corrected"] = count
-    actor = "slai.language_agent" if any(p.startswith("SLAI ") for p in report["providers"]) else "slai.writer"
     state["audit"] = app.assistant.record(
         "text.corrected", actor, deck, before, after,
-        {"corrections": count, "scope": report["scope"], "language": report["language"], "providers": report["providers"]},
+        {"corrections": count, "scope": report["scope"], "language": report["language"], "providers": report["providers"],
+         "proposal_digest": report["digest"]},
+        event_id=event,
     )
+    state["audit"].update(local=local, event_id=event)
     return state
 
 
@@ -1363,6 +1431,12 @@ def history(app, req):
     with app.lock:
         deck = app.document.document_id
     return app.assistant.history(deck)
+
+
+@route("GET", "assistant/local-history")
+def assistant_local_history(app, req):
+    return {"records": app.desk.store.assistant_history(app.document.document_id),
+            "durable": app.desk.store.temp is None}
 
 
 @route("POST", "show/start")
