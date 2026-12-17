@@ -191,7 +191,7 @@ export function stylePanel(editor: Editor, host: HTMLElement) {
     };
     const fields = [numberField("Opacity %", "opacity", 1, 0, 100, 100)];
     if (["text", "shape"].includes(kind)) fields.push(numberField("Font size (pt)", "font_size", 24, 1, 1000), colourField("Text colour", "color", "#111827"));
-    if (kind === "shape") fields.push(colourField("Solid fill", "fill", "#427865"), colourField("Stroke colour", "stroke", "#26394a"), numberField("Stroke width (pt)", "stroke_width", 1, 0, 100));
+    if (kind === "shape") fields.push(colourField("Solid fill", "fill", "#427865"), colourField("Stroke colour", "stroke", "#26394a"), numberField("Stroke width (pt)", "stroke_width", 1, 0, 1000));
     return h("div", {}, h("p", { class: "muted", text: items.length + " selected · Mixed values are marked. Changes preserve unrelated attributes." }), section("Shared formatting", ...fields));
   }
 
