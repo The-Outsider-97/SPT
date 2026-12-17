@@ -1,7 +1,7 @@
 /** The show inside an exported web page. It draws with the editor's own scene and transition code; the movement was
  *  sampled when the page was made, so nothing here needs the deck format or a server. */
 import { s } from "./kit.js";
-import { frameReader, type FrameParts, draw, setAssetSource, SLIDE_CSS, type Command, type Scene } from "./scene.js";
+import { frameReader, type FrameParts, draw, replaceShowFrame, setAssetSource, SLIDE_CSS, type Command, type Scene } from "./scene.js";
 import { transitionFrame } from "./transitions.js";
 import { initial, plan, bindScene, dispatch, type Variable, type Binding, type Sequence, type AutomaticEvent } from "./interaction-runtime.js";
 
@@ -93,15 +93,13 @@ function paint(scene: Scene, outgoing?: Scene, progress = 1): void {
   const box = `0 0 ${w} ${h}`;
   screen.setAttribute("viewBox", box);
   const version = ++paintVersion;
-  const focused = (document.activeElement as SVGElement | null)?.dataset?.["object"];
   const incoming = draw(scene, started && !ended ? { activate: (id) => {
     if (version === paintVersion) follow(id, scene);
   } } : {});
   const contents = s("svg", { attrs: { x: 0, y: 0, width: w, height: h, viewBox: box, overflow: "hidden" } });
   const { kind, direction } = deck.slides[page]!.transition;
   contents.append(...(outgoing && progress < 1 ? transitionFrame(incoming, draw(outgoing), kind, direction || "left", progress, w, h) : [incoming]));
-  screen.replaceChildren(contents);
-  if (focused) screen.querySelector<SVGElement>(`[data-object="${CSS.escape(focused)}"][role=link]`)?.focus({ preventScroll: true });
+  replaceShowFrame(screen, contents);
 }
 /** Run the current segment from its start; `outgoing` is the slide being left, while its transition lasts. */
 function run(outgoing?: Scene, route?: FrameParts[]): void {
@@ -166,7 +164,7 @@ function next(): void {
   ++paintVersion;
   hush();
   music?.pause();
-  screen.replaceChildren();
+  replaceShowFrame(screen);
   $("where").textContent = "End of presentation";
 }
 function back(returnVisit = false): void {
@@ -265,7 +263,7 @@ const KEYS: Record<string, () => void> = {
 };
 document.addEventListener("keydown", (e) => {
   if (e.altKey || e.ctrlKey || e.metaKey || e.repeat) return;
-  if ((e.target as Element).closest("button,[role=link]") && [" ", "Enter"].includes(e.key)) return;
+  if ((e.target as Element).closest("button,.show-link") && [" ", "Enter"].includes(e.key)) return;
   const action = KEYS[e.key.toLowerCase()];
   if (action) { e.preventDefault(); action(); }
 });
