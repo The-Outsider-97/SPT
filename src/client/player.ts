@@ -3,12 +3,12 @@
 import { s } from "./kit.js";
 import { frameReader, type FrameParts, draw, setAssetSource, SLIDE_CSS, type Command, type Scene } from "./scene.js";
 import { transitionFrame } from "./transitions.js";
-import { initial, plan, bindScene, type Variable, type Binding } from "./interaction-runtime.js";
+import { initial, plan, bindScene, dispatch, type Variable, type Binding, type Sequence, type AutomaticEvent } from "./interaction-runtime.js";
 
 interface Cue { asset: string; volume: number; at: number }
 interface Segment { routes?: Record<string,FrameParts[]>; step?: number; frames: (Partial<Command>[] | null)[]; sounds: Cue[] }
 interface Page {
-  id: string; hidden: boolean; scene: Scene; segments: Segment[];
+  id: string; hidden: boolean; scene: Scene; segments: Segment[]; automatic?: Sequence[];
   transition: { kind: string; duration: number; direction?: string; sound?: { asset_id: string; volume: number } };
 }
 interface Deck { variables?: Variable[]; bindings?: Binding[]; title: string; step: number; slides: Page[]; assets: Record<string, string>; music: { asset_id: string; volume: number; loop: boolean } | null }
@@ -34,6 +34,27 @@ const history: [number, number][] = [];
 let paintVersion = 0;
 const variables = deck.variables ?? [], bindings = deck.bindings ?? [];
 let values = initial(variables), feedback = "";
+let completedCue = 0;
+let eventError = "";
+function automatic(event: AutomaticEvent) {
+  const actions = deck.slides[page].automatic ?? [];
+  if (!actions.some(a => a.trigger === event)) return;
+  try {
+    const result = dispatch(actions, variables, values, feedback, bindings, event);
+    values = result.values; feedback = result.feedback;
+    setFeedback(feedback);
+  } catch (e) {
+    eventError = e instanceof Error ? e.message : String(e);
+    // Standalone shows have no presenter window; keep diagnostics in developer console.
+    console.warn("SPT automatic interaction:", eventError);
+  }
+}
+function completeCue() {
+  if (!ended && part > completedCue) {
+    completedCue = part;
+    automatic("cue_complete");
+  }
+}
 let lastPaint: { scene: Scene; outgoing?: Scene; progress: number } | undefined;
 const setFeedback = (message: string) => { $("interactionFeedback").textContent = message; };
 const HISTORY_LIMIT = 1024; // same bound as native SlideShow
@@ -110,20 +131,23 @@ function run(outgoing?: Scene, route?: FrameParts[]): void {
       }
     }
     if (seconds <= length) animation = requestAnimationFrame(tick);
-    else paint(settled(of, part));
+    else { completeCue(); paint(settled(of, part)); }
   };
   if (moving && read && route) paint(read(route[0]));
   else paint(sceneAt(of, part, reduce ? segment.frames.length-1 : 0), outgoing, moving ? 0 : 1);
-  animation = requestAnimationFrame(tick);
+  if (length === 0) { completeCue(); paint(settled(of, part)); }
+  else animation = requestAnimationFrame(tick);
   $("where").textContent = `${page + 1} / ${deck.slides.length}`;
 }
-function visit(target: number, previous?: Scene): void {
-  const outgoing = previous ?? bindScene(settled(deck.slides[page]!, part), values);
+function visit(target: number): void {
+  automatic("slide_leave");
+  const outgoing = bindScene(settled(deck.slides[page]!, part), values);
   const route=deck.slides[page].segments[part].routes?.[deck.slides[target].id];
   history.push([page, part]);
   if (history.length > HISTORY_LIMIT) history.shift();
   page = target;
-  part = 0;
+  part = completedCue = 0;
+  automatic("slide_enter");
   run(outgoing, route);
 }
 function next(): void {
@@ -132,6 +156,7 @@ function next(): void {
   if (part + 1 < deck.slides[page]!.segments.length) { part++; return run(); }
   const target = deck.slides.findIndex((p, i) => i > page && !p.hidden);
   if (target >= 0) return visit(target);
+  automatic("slide_leave");
   ended = true;
   setFeedback("");
   ++paintVersion;
@@ -144,9 +169,9 @@ function back(returnVisit = false): void {
   if (!started) return;
   const departing=deck.slides[page];
   let reverse=false;
-  if (ended) ended = false;
-  else if (!returnVisit && part > 0) part--;
-  else if (history.length) { [page, part] = history.pop()!; reverse=true; }
+  if (ended) { ended = false; completedCue = part; automatic("slide_enter"); }
+  else if (!returnVisit && part > 0) { part--; completedCue = part; }
+  else if (history.length) { automatic("slide_leave"); [page, part] = history.pop()!; completedCue = part; automatic("slide_enter"); reverse=true; }
   else {
     if (returnVisit) $("where").textContent = "There is no previous slide visit to return to.";
     return;
@@ -181,14 +206,15 @@ function follow(id: string, displayed: Scene): void {
   const authored = deck.slides[page]!.scene.commands.find((c) => c.id === id);
   if (!command?.action || !authored?.action || command.action.kind !== authored.action.kind || command.action.slide_id !== authored.action.slide_id) return;
   if (authored.action.kind === "sequence") {
+    if (authored.action.trigger !== "activate") return;
     try {
       const result = plan(authored.action, variables, values, feedback, bindings, history.length > 0, part + 1 < deck.slides[page].segments.length);
       const terminal = result.terminal;
       const target = terminal?.op === "navigate" ? deck.slides.findIndex(p => p.id === terminal.slide_id) : -1;
       if (terminal?.op === "navigate" && target < 0) throw Error("Interaction refers to a missing slide.");
-      const previous = target >= 0 ? bindScene(settled(deck.slides[page], part), values) : undefined;
-      values = result.values; feedback = result.feedback; setFeedback(feedback);
-      if (terminal?.op === "navigate") visit(target, previous);
+      const watched = dispatch(deck.slides[page].automatic ?? [], variables, result.values, result.feedback, bindings, "variable_change", values);
+      values = watched.values; feedback = watched.feedback; setFeedback(feedback);
+      if (terminal?.op === "navigate") visit(target);
       else if (terminal?.op === "return") back(true);
       else if (terminal?.op === "cue") next();
       else if (lastPaint) paint(lastPaint.scene, lastPaint.outgoing, lastPaint.progress);
@@ -209,6 +235,7 @@ function start(): void {
     music.volume = deck.music.volume;
     if (!muted) void music.play().catch(() => {});
   }
+  automatic("slide_enter");
   run();
   screen.focus();
 }

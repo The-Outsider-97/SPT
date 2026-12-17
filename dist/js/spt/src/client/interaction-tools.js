@@ -83,7 +83,7 @@ async function variableDialog(seed, earlier, datasets) {
   }
   refresh(true);kind.onchange=()=>refresh();mode.onchange=()=>refresh();
   return openDialog({title:"Session variable",body:[labelled("Name",name),labelled("Type",kind),labelled("Value source",mode),bounds,body,note("Derived expressions may refer only to earlier variables. Values reset on starting a new show.")],
-    actions:[{label:"Keep variable",kind:"primary",run:()=>{
+    actions:[{label:"Keep variable",kind:"primary",run:async()=>{
       if(!name.value.trim()) throw Error("Enter a variable name.");
       const v={id:seed.id,name:name.value.trim(),type:kind.value,...read()};
       if(v.type==="number"){if(min.value!=="")v.min=min.valueAsNumber;if(max.value!=="")v.max=max.valueAsNumber;}
@@ -161,21 +161,26 @@ export function interactionTools(editor) {
     const seq=existing?.kind==="sequence"?existing:undefined;
     const start=seq?.steps??(existing?.kind==="return"?[{op:"return"}]:existing?.slide_id?[{op:"navigate",slide_id:existing.slide_id}]:[{op:"feedback",value:{literal:"Feedback"}}]);
     const enabled=h("input",{type:"checkbox",checked:Boolean(existing)});
+    const trigger=control([["activate","Pointer or keyboard"],["slide_enter","On slide entry"],["slide_leave","On slide departure"],["cue_complete","On completed cue"],["variable_change","On variable change"]],seq?.trigger??"activate");
+    const watch=control(vars.map(v=>[v.id,v.name]),seq?.watch??vars[0]?.id??"");
+    const watched=labelled("Watched variable",watch);
     const conditional=h("input",{type:"checkbox",checked:Boolean(seq?.condition)});
     const alternate=h("input",{type:"checkbox",checked:Boolean(seq?.else_steps)});
     const test=expression(seq?.condition??{literal:true},vars), yes=stepsEditor(start,vars,choices), no=stepsEditor(seq?.else_steps??[{op:"feedback",value:{literal:"Condition not met"}}],vars,choices);
     const elsePanel=h("div",{},no.el), conditionPanel=h("div",{},test.el,h("label",{},alternate," Otherwise run"),elsePanel);
-    const actionPanel=h("div",{},h("label",{},conditional," Conditional activation"),conditionPanel,h("h3",{text:"Ordered steps (when true)"}),yes.el);
+    const actionPanel=h("div",{},labelled("Trigger",trigger),watched,h("label",{},conditional," Conditional action"),conditionPanel,h("h3",{text:"Ordered steps (when true)"}),yes.el);
     const binding=item.session_binding??{}, canText=["shape","text"].includes(item.kind)&&item.payload.paragraphs?.length===1&&item.payload.paragraphs[0].runs?.length===1;
     const bindText=h("input",{type:"checkbox",checked:Boolean(binding.text),disabled:!canText}), bindVisible=h("input",{type:"checkbox",checked:Boolean(binding.visible)});
     const te=expression(binding.text??{literal:""},vars), ve=expression(binding.visible??{literal:true},vars);
-    function refresh(){actionPanel.hidden=!enabled.checked;conditionPanel.hidden=!conditional.checked;elsePanel.hidden=!alternate.checked;te.el.hidden=!bindText.checked;ve.el.hidden=!bindVisible.checked;}
-    for(const c of [enabled,conditional,alternate,bindText,bindVisible])c.onchange=refresh;refresh();
-    openDialog({title:"Interaction · "+item.name,size:"wide",body:[note("Trigger: pointer or keyboard activation. Navigation or cue advancement must be last. Changes apply as one transaction."),
+    function refresh(){watched.hidden=trigger.value!=="variable_change";actionPanel.hidden=!enabled.checked;conditionPanel.hidden=!conditional.checked;elsePanel.hidden=!alternate.checked;te.el.hidden=!bindText.checked;ve.el.hidden=!bindVisible.checked;}
+    for(const c of [enabled,conditional,alternate,bindText,bindVisible,trigger])c.onchange=refresh;refresh();
+    openDialog({title:"Interaction · "+item.name,size:"wide",body:[note("Choose a pointer, slide, cue or variable event. Automatic rules can set variables or feedback, even if their object is hidden. Navigation, return and cue advancement are reserved for manual activation. Changes apply as one transaction."),
       h("label",{},enabled," Enable ordered action"),actionPanel,h("h3",{text:"Reactive bindings"}),h("label",{},bindText," Replace single-run display text"),te.el,
       h("label",{},bindVisible," Gate visibility"),ve.el,note("The authored text remains the static fallback. Visibility cannot reveal an object hidden by authored or animated visibility.")],
-      actions:[{label:"Validate and apply",kind:"primary",run:()=>{
-        const a=enabled.checked?{kind:"sequence",trigger:"activate",steps:yes.read(),...(conditional.checked?{condition:test.read(),...(alternate.checked?{else_steps:no.read()}:{})}:{})}:null;
+      actions:[{label:"Validate and apply",kind:"primary",run:async()=>{
+        if(enabled.checked&&trigger.value==="variable_change"&&!watch.value)throw Error("Choose a watched session variable.");
+        const a=enabled.checked?{kind:"sequence",trigger:trigger.value,...(trigger.value==="variable_change"?{watch:watch.value}:{}),steps:yes.read(),...(conditional.checked?{condition:test.read(),...(alternate.checked?{else_steps:no.read()}:{})}:{})}:null;
+        if(a&&a.trigger!=="activate"&&[...a.steps,...(a.else_steps??[])].some(step=>["navigate","return","cue"].includes(step.op)))throw Error("Automatic rules cannot navigate, return or advance cues. Remove those steps or select manual activation.");
         const b={...(bindText.checked?{text:te.read()}:{}),...(bindVisible.checked?{visible:ve.read()}:{})};
         return commit(v,[{op:"set_object_action",element_id:item.id,action:a},{op:"set_session_binding",element_id:item.id,binding:Object.keys(b).length?b:null}]);
       }}]});
