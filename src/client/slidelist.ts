@@ -19,6 +19,7 @@ export function slideList(editor: Editor, list: HTMLElement, copies: Clipboard) 
   /** Slides picked with Ctrl/Cmd or Shift click, for actions on several slides (a layout, a template). */
   const picked = new Set<string>();
   let anchor = "";
+  let pickedGeneration = "";
   const picks = (): string[] => {
     const ids = editor.model.slides.map((s) => s.id).filter((id) => picked.has(id));
     return ids.length > 1 ? ids : [editor.model.slide.id];
@@ -167,7 +168,7 @@ export function slideList(editor: Editor, list: HTMLElement, copies: Clipboard) 
   list.addEventListener("keydown", (event) => {
     const li = (event.target as Element).closest<HTMLElement>("li[data-slide]");
     const slide = li && slideOf(li.dataset["slide"]!);
-    if (!slide) return;
+    if (!slide || event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
     const mod = event.ctrlKey || event.metaKey, key = event.key.toLowerCase();
     let run: (() => unknown) | null = null;
     if (mod && key === "c") run = () => copies.copySlide(slide.id);
@@ -201,7 +202,9 @@ export function slideList(editor: Editor, list: HTMLElement, copies: Clipboard) 
   function render(label: (slide: SlideRef, index: number) => string): void {
     observer?.disconnect();
     queue = [];
+    if (pickedGeneration !== editor.model.generation) { picked.clear(); anchor = ""; pickedGeneration = editor.model.generation; }
     for (const id of [...picked]) if (position(id) < 0) picked.delete(id);
+    if (anchor && position(anchor) < 0) anchor = "";
     if (previewRevision !== signature()) {
       previews.clear();
       previewRevision = signature();
@@ -219,6 +222,7 @@ export function slideList(editor: Editor, list: HTMLElement, copies: Clipboard) 
     observer = observed;
     const selected = editor.model.slide.id;
     const hadFocus = list.contains(document.activeElement);
+    const focusedId = hadFocus ? (document.activeElement as Element).closest<HTMLElement>("li[data-slide]")?.dataset["slide"] : undefined;
     list.replaceChildren(...editor.model.slides.map((slide, i) => {
       const thumb = document.createElementNS("http://www.w3.org/2000/svg", "svg");
       thumb.setAttribute("aria-hidden", "true");
@@ -236,7 +240,10 @@ export function slideList(editor: Editor, list: HTMLElement, copies: Clipboard) 
     }));
     const current = list.querySelector<HTMLButtonElement>('[aria-current="true"]');
     current?.scrollIntoView({ block: "nearest" });
-    if (hadFocus) current?.focus({ preventScroll: true });
+    if (hadFocus) {
+      const restored = focusedId ? list.querySelector<HTMLButtonElement>(`li[data-slide="${CSS.escape(focusedId)}"] button`) : null;
+      (restored ?? current)?.focus({ preventScroll: true });
+    }
   }
   return { render, shift, picks, preview };
 }
