@@ -1,6 +1,6 @@
 /** The presenter console and the audience window. Both poll the show that the local process is running. */
 import { ApiError, applyAppearance, createClient, normaliseAppearance, s, type Appearance } from "./kit.js";
-import { draw, notesOf, setAssetSource, type Scene } from "./scene.js";
+import { draw, notesOf, replaceShowFrame, setAssetSource, type Scene } from "./scene.js";
 import { transitionFrame } from "./transitions.js";
 
 interface Cue { key: string; asset_id: string; volume: number; age: number }
@@ -95,7 +95,7 @@ function paint(frame: Frame): void {
   state = frame;
   if (frame.idle) {
     hear(frame);
-    screen.replaceChildren();
+    replaceShowFrame(screen);
     $("endMessage").textContent = "Waiting for a presentation";
     if (!audience) exit();
     return;
@@ -116,9 +116,7 @@ function paint(frame: Frame): void {
   }
   $("endMessage").textContent = frame.ended && !frame.blank ? "End of presentation" : frame.feedback ?? "";
   if (!("scene" in frame)) return;
-  const focused = (document.activeElement as SVGElement | null)?.dataset?.["object"];
-  screen.replaceChildren();
-  if (!frame.scene) return;
+  if (!frame.scene) { replaceShowFrame(screen); return; }
   const { width: w, height: ht } = frame.scene.canvas;
   const box = `0 0 ${w} ${ht}`;
   screen.setAttribute("viewBox", box);
@@ -128,8 +126,7 @@ function paint(frame: Frame): void {
     const { kind, direction, progress } = frame.transition;
     contents.append(...transitionFrame(incoming, draw(frame.outgoing), kind, direction, progress, w, ht));
   } else contents.append(incoming);
-  screen.append(contents);
-  if (focused) screen.querySelector<SVGElement>(`[data-object="${CSS.escape(focused)}"][role=link]`)?.focus({ preventScroll: true });
+  replaceShowFrame(screen, contents);
 }
 function schedule(): void {
   window.clearTimeout(timer);
@@ -185,7 +182,7 @@ const KEYS: Record<string, string> = {
 };
 document.addEventListener("keydown", (e) => {
   const target = e.target as Element;
-  if (e.altKey || e.ctrlKey || e.metaKey || e.repeat || target.closest("select") || (target.closest("button,a,[role=link]") && [" ", "Enter"].includes(e.key))) return;
+  if (e.altKey || e.ctrlKey || e.metaKey || e.repeat || target.closest("select") || (target.closest("button,a,.show-link") && [" ", "Enter"].includes(e.key))) return;
   const action = KEYS[e.key.toLowerCase()];
   if (action) {
     e.preventDefault();
