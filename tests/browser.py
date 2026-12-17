@@ -82,6 +82,12 @@ def run(agents=False):
             print("SKIPPED history-return browser tests: paired SLAI feature is unavailable")
         if "declarative-interactions-v1" in FEATURES:
             subprocess.run(["node", str(app/"tests"/"interaction_runtime.mjs")], check=True, timeout=30)
+            from applications.spt.examples.make_interaction_examples import quiz_deck, scenario_deck
+            for label, builder in (("quiz", quiz_deck), ("scenario", scenario_deck)):
+                deck = builder()
+                (root/(label+".html")).write_bytes(share.build(deck,"web",options={},client_dir=app/"dist")[0])
+                with serve(root/label, deck) as url:
+                    subprocess.run(["node", script, url, str(root), label+"-web"], check=True, timeout=100)
         for stage in ("show", "author", "restart", "web", "review"):
             deck = show if stage == "show" else review_deck() if stage == "review" else None
             with serve(root / "checks" if stage == "review" else root, deck) as url:

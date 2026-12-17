@@ -10,7 +10,7 @@ pytestmark = pytest.mark.skipif("declarative-interactions-v1" not in FEATURES,
 
 def activate(doc, show, label):
     item = next(e for e in doc.slide_details(show.slide_id)["elements"]
-                if e.get("action") and e["alt_text"] == label)
+                if e.get("action") and e["accessibility"]["alt_text"] == label)
     show.control("activate", target=item["id"])
 
 
