@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from applications.spt import server
+from applications.spt.app import studio as studio_module
 from applications.spt.assistant import Assistant, make_hub
 from applications.spt.outline import slides_from_text
 from applications.spt.review import Scope, deck_texts, slide_checks
@@ -376,7 +377,7 @@ def test_expired_or_tampered_proposal_cannot_mutate(monkeypatch):
     app = studio(SPTDocument.new("tset"))
     report = server.proofread(app, request(app))
     row = app.proposals["language", report["report_id"]]
-    monkeypatch.setattr(server, "monotonic", lambda: row["expires"] + 1)
+    monkeypatch.setattr(studio_module, "monotonic", lambda: row["expires"] + 1)
     with pytest.raises(Conflict):
         correct(app, report, *report["issues"])
     assert app.document.title == "tset" and app.document.revision == 1

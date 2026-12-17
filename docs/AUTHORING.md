@@ -305,3 +305,8 @@ See [verification, export limitations and implementation details](VERIFICATION.m
 ### Local Assistant approval and history
 
 In the Assistant, inspect proposed changes and apply only the desired suggestions within 15 minutes. Edits or reopening a deck invalidate earlier proposals. The status view distinguishes local operation from unqualified governed execution. At most four provider requests may be admitted (one executing, up to three waiting); a busy response is explicit. The history view separates the local audit intent from the Provenance Agent ledger. A pending intent is unresolved and must not be automatically repeated; applied refers to a native transaction, not a saved file. A temporary workspace does not preserve the local journal on restart. Rebuild the browser client with `npm run build` from the SPT directory when updating from source.
+
+
+### Application entry points
+
+The application still starts with `python -m applications.spt [deck.spt]` from the SLAI root. The equivalent `python -m applications.spt.app [deck.spt]` uses the very same CLI, shared loopback server and workspace. Existing flags, recovery paths, agent startup behavior and browser routes are unchanged. See [application and API ownership](ARCHITECTURE.md).
