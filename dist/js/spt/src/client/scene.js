@@ -391,7 +391,7 @@ export function guardShowPointer(root) {
     const listeners = new AbortController();
     const capture = { capture: true, signal: listeners.signal };
     const targetId = (target) => {
-        const node = target instanceof Element ? target.closest(".show-link[data-object]") : null;
+        const node = target instanceof Element ? target.closest(".show-link[data-object],.show-layer[data-object]") : null;
         return node && root.contains(node) ? node.getAttribute("data-object") : null;
     };
     let press = null;
@@ -436,27 +436,52 @@ export function guardShowPointer(root) {
     return () => { listeners.abort(); press = null; };
 }
 
+/** Render static layers outside slide transitions and retain identical DOM. */
+const planeKeys = new WeakMap();
+export function slidePlane(scene) {
+    return {...scene, commands: scene.commands.filter(c => !c.superimposed)};
+}
+export function layerPlane(screen, scene, activate) {
+    const commands = scene.commands.filter(c => c.superimposed);
+    if (!commands.length) return null;
+    const key = JSON.stringify([Boolean(activate), commands]);
+    const prior = screen.querySelector(":scope > [data-superimposed-plane]");
+    if (prior && planeKeys.get(prior) === key) return prior;
+    const plane = draw({...scene, commands}, {background:false, activate});
+    plane.setAttribute("data-superimposed-plane", "");
+    planeKeys.set(plane,key);
+    return plane;
+}
+
 /** Replace a presentation frame without losing keyboard focus on a surviving action. */
 export function replaceShowFrame(screen, ...children) {
     const active = screen.ownerDocument.activeElement;
     const action = active && screen.contains(active) ? active.closest(".show-link[data-object]") : null;
     const id = action?.getAttribute("data-object");
-    screen.replaceChildren(...children);
+    const retained = children.find(node => node.parentNode === screen && node instanceof Element && node.hasAttribute("data-superimposed-plane"));
+    if (retained) {
+      for (const child of [...screen.childNodes]) if (child !== retained) child.remove();
+      for (const child of children) if (child !== retained) screen.insertBefore(child, retained);
+    } else screen.replaceChildren(...children);
     if (!id) return;
     const next = screen.querySelector(`.show-link[data-object="${CSS.escape(id)}"]`);
     if (!next && !screen.hasAttribute("tabindex")) screen.setAttribute("tabindex", "0");
     (next ?? screen).focus({preventScroll: true});
 }
 
-export function draw(scene, { selection, activate, gridStep } = {}) {
+export function draw(scene, { selection, activate, gridStep, background = true } = {}) {
     const { width: cw, height: ch } = scene.canvas;
     const layer = s("g");
-    layer.append(s("rect", { attrs: { width: cw, height: ch, fill: color(scene.background.fill, "#ffffff") } }));
+    if (background) layer.append(s("rect", { attrs: { width: cw, height: ch, fill: color(scene.background.fill, "#ffffff") } }));
     if (selection && gridStep) {
         layer.append(s("pattern", { attrs: { id: "spt-grid", width: gridStep, height: gridStep, patternUnits: "userSpaceOnUse" } }, s("circle", { attrs: { cx: 1, cy: 1, r: 0.9, fill: "#555" } })), s("rect", { attrs: { width: cw, height: ch, fill: "url(#spt-grid)", opacity: 0.4, "pointer-events": "none" } }));
     }
     for (const c of scene.commands) {
         const { width, height } = c.bounds;
+        if (selection && c.superimposed && c.superimposed.source_slide_id !== scene.slide_id) {
+          layer.append(s("g", { attrs: { transform: place(c, c.bounds), "pointer-events": "none", "data-layer-preview": c.id } }, body(c)));
+          continue;
+        }
         if (c.master) { // template art: shown, but nothing to select or click
             layer.append(s("g", { attrs: { transform: place(c, c.bounds), "pointer-events": "none", "data-master": "" } }, body(c)));
             continue;
@@ -478,7 +503,7 @@ export function draw(scene, { selection, activate, gridStep } = {}) {
             if (selection.has(c.id))
                 node.append(s("rect", { attrs: { width, height, class: "selection" } }));
         }
-        else if (activate && c.action && (c.action.kind !== "sequence" || c.action.trigger === "activate") && opacity > 0) {
+        else if (activate && c.superimposed?.mode !== "click_through" && c.action && (c.action.kind !== "sequence" || c.action.trigger === "activate") && opacity > 0) {
             node.classList.add("show-link");
             node.setAttribute("role", c.action.kind === "sequence" ? "button" : "link");
             node.setAttribute("tabindex", "0");
@@ -492,6 +517,10 @@ export function draw(scene, { selection, activate, gridStep } = {}) {
                 if (!e.repeat)
                     activate(c.id);
             });
+        }
+        else if (activate && c.superimposed?.mode === "direct" && opacity > 0) {
+            node.classList.add("show-layer");
+            node.addEventListener("click", e => e.stopPropagation());
         }
         else
             node.setAttribute("pointer-events", "none");

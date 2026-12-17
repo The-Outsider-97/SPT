@@ -64,7 +64,7 @@ def formats():
             "label": label,
             "ending": ending,
             "pictures": pictures,
-            "lossy": lossy,
+            "lossy": [*lossy, *(["Superimposed layers are visual slide-local approximations; persistent identity and input policy are not transferred."] if key in {"pdf", "png", "pptx"} else ["Superimposed content is listed on its source slide only."] if key == "md" else [])],
             "reason": missing if key == "pdf" else None,
         }
         for key, (label, ending, pictures, lossy) in FORMATS.items()

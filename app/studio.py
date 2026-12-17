@@ -171,6 +171,7 @@ class Deck:
             "margins": doc.margins,
             "guides": doc.guides,
             "session_variables": getattr(doc, "session_variables", []),
+            "superimposed_layers": getattr(doc, "superimposed_layers", None),
             "tab": self.summary(),
             "sounds": doc.sounds(),
             "shapeHandles": shape_handles(doc, selected),

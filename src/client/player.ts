@@ -1,7 +1,7 @@
 /** The show inside an exported web page. It draws with the editor's own scene and transition code; the movement was
  *  sampled when the page was made, so nothing here needs the deck format or a server. */
 import { s } from "./kit.js";
-import { frameReader, type FrameParts, draw, guardShowPointer, replaceShowFrame, setAssetSource, SLIDE_CSS, type Command, type Scene } from "./scene.js";
+import { frameReader, type FrameParts, draw, guardShowPointer, slidePlane, layerPlane, replaceShowFrame, setAssetSource, SLIDE_CSS, type Command, type Scene } from "./scene.js";
 import { transitionFrame } from "./transitions.js";
 import { initial, plan, bindScene, dispatch, type Variable, type Binding, type Sequence, type AutomaticEvent } from "./interaction-runtime.js";
 
@@ -86,20 +86,26 @@ function sound(asset: string, volume: number, after: number): void {
     void audio.play().catch(() => {});
   }, after * 1000));
 }
+let displayedScene: Scene | undefined;
+const activateLayer = (id: string) => { if (displayedScene) follow(id, displayedScene); };
 function paint(scene: Scene, outgoing?: Scene, progress = 1): void {
   lastPaint = { scene, outgoing, progress };
+  // Route samples may contain departing content; overlays follow the current visit.
+  scene = {...scene, commands: [...scene.commands.filter(c => !c.superimposed), ...deck.slides[page].scene.commands.filter(c => c.superimposed)]};
   scene = bindScene(scene, values);
+  displayedScene = scene;
   const { width: w, height: h } = scene.canvas;
   const box = `0 0 ${w} ${h}`;
   screen.setAttribute("viewBox", box);
   const version = ++paintVersion;
-  const incoming = draw(scene, started && !ended ? { activate: (id) => {
+  const incoming = draw(slidePlane(scene), started && !ended ? { activate: (id) => {
     if (version === paintVersion) follow(id, scene);
   } } : {});
   const contents = s("svg", { attrs: { x: 0, y: 0, width: w, height: h, viewBox: box, overflow: "hidden" } });
   const { kind, direction } = deck.slides[page]!.transition;
-  contents.append(...(outgoing && progress < 1 ? transitionFrame(incoming, draw(outgoing), kind, direction || "left", progress, w, h) : [incoming]));
-  replaceShowFrame(screen, contents);
+  contents.append(...(outgoing && progress < 1 ? transitionFrame(incoming, draw(slidePlane(outgoing)), kind, direction || "left", progress, w, h) : [incoming]));
+  const overlays = layerPlane(screen, scene, started && !ended ? activateLayer : undefined);
+  replaceShowFrame(screen, contents, ...(overlays ? [overlays] : []));
 }
 /** Run the current segment from its start; `outgoing` is the slide being left, while its transition lasts. */
 function run(outgoing?: Scene, route?: FrameParts[]): void {

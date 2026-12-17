@@ -1,6 +1,6 @@
 /** The presenter console and the audience window. Both poll the show that the local process is running. */
 import { ApiError, applyAppearance, createClient, normaliseAppearance, s, type Appearance } from "./kit.js";
-import { draw, notesOf, guardShowPointer, replaceShowFrame, setAssetSource, type Scene } from "./scene.js";
+import { draw, notesOf, guardShowPointer, slidePlane, layerPlane, replaceShowFrame, setAssetSource, type Scene } from "./scene.js";
 import { transitionFrame } from "./transitions.js";
 
 interface Cue { key: string; asset_id: string; volume: number; age: number }
@@ -121,12 +121,13 @@ function paint(frame: Frame): void {
   const box = `0 0 ${w} ${ht}`;
   screen.setAttribute("viewBox", box);
   const contents = s("svg", { attrs: { x: 0, y: 0, width: w, height: ht, viewBox: box, overflow: "hidden" } });
-  const incoming = draw(frame.scene, { activate: (id) => void control("activate", id) });
+  const incoming = draw(slidePlane(frame.scene), { activate: (id) => void control("activate", id) });
   if (frame.transition) {
     const { kind, direction, progress } = frame.transition;
-    contents.append(...transitionFrame(incoming, draw(frame.outgoing), kind, direction, progress, w, ht));
+    contents.append(...transitionFrame(incoming, draw(slidePlane(frame.outgoing)), kind, direction, progress, w, ht));
   } else contents.append(incoming);
-  replaceShowFrame(screen, contents);
+  const overlays = layerPlane(screen, frame.scene, id => void control("activate", id));
+  replaceShowFrame(screen, contents, ...(overlays ? [overlays] : []));
 }
 function schedule(): void {
   window.clearTimeout(timer);

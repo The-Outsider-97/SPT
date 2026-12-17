@@ -26,6 +26,7 @@ export interface Command {
   table?: { cols: number[]; rows: number[]; cells: TableCell[] };
   /** Art from the slide's template (master or layout): drawn under the slide's own objects and never selectable. */
   master?: boolean;
+  superimposed?: { mode: "direct" | "click_through"; source_slide_id: string };
   /** An object that fills one of the layout's placeholders; `empty` ones show their `prompt` while editing and are left out of shows. */
   placeholder?: { role: string; empty: boolean; prompt?: string };
 }
@@ -37,7 +38,7 @@ export type DrawItem =
 export interface TableCell { r: number; c: number; rowspan: number; colspan: number; text: string; header: "col" | "row" | null; x: number; y: number; w: number; h: number;
   fill: string | null; color: string; bold: boolean; italic: boolean; underline: boolean; align: string; valign: string; size: number;
   border: { all: string | null; bottom: string | null; row_rules: boolean } }
-export interface Scene { canvas: { width: number; height: number }; background: { fill?: string }; commands: Command[] }
+export interface Scene { slide_id?: string; canvas: { width: number; height: number }; background: { fill?: string }; commands: Command[] }
 /** The share cut from each side of a picture, and its own width over height. */
 export interface Crop { left: number; top: number; right: number; bottom: number; aspect: number }
 /** The slide's own look. The editor has it in styles.css; a picture of a slide and the web page need it with them. */
@@ -91,7 +92,7 @@ function promptLayer(c: Command): SVGElement {
   return s("g", { attrs: { class: "placeholder-prompt", "pointer-events": "none" } }, frame, text);
 }
 
-export interface DrawOptions { selection?: Set<string>; activate?: (id: string) => void; gridStep?: number }
+export interface DrawOptions { selection?: Set<string>; activate?: (id: string) => void; gridStep?: number; background?: boolean }
 
 export const textOf = (payload: any): string =>
   (payload.paragraphs || []).map((p: any) => (p.runs || []).map((r: any) => r.text || "").join("")).join("\n");
@@ -393,7 +394,7 @@ export function guardShowPointer(root: Element): () => void {
   const listeners = new AbortController();
   const capture = {capture: true, signal: listeners.signal};
   const targetId = (target: EventTarget | null): string | null => {
-    const node = target instanceof Element ? target.closest(".show-link[data-object]") : null;
+    const node = target instanceof Element ? target.closest(".show-link[data-object],.show-layer[data-object]") : null;
     return node && root.contains(node) ? node.getAttribute("data-object") : null;
   };
   let press: {pointer: number; x: number; y: number; target: string | null;
@@ -431,6 +432,23 @@ export function guardShowPointer(root: Element): () => void {
   return () => { listeners.abort(); press = null; };
 }
 
+/** Render static layers outside slide transitions and retain identical DOM. */
+const planeKeys = new WeakMap<SVGGElement, string>();
+export function slidePlane(scene: Scene): Scene {
+  return {...scene, commands: scene.commands.filter(c => !c.superimposed)};
+}
+export function layerPlane(screen: SVGSVGElement, scene: Scene, activate?: (id:string)=>void): SVGGElement | null {
+  const commands = scene.commands.filter(c => c.superimposed);
+  if (!commands.length) return null;
+  const key = JSON.stringify([Boolean(activate), commands]);
+  const prior = screen.querySelector<SVGGElement>(":scope > [data-superimposed-plane]");
+  if (prior && planeKeys.get(prior) === key) return prior;
+  const plane = draw({...scene, commands}, {background:false, activate});
+  plane.setAttribute("data-superimposed-plane", "");
+  planeKeys.set(plane,key);
+  return plane;
+}
+
 /** Replace a presentation frame without losing keyboard focus on a surviving action.
  * If the action disappears (e.g. a conditional binding or branch), return focus to the stage.
  * Never steal focus from presenter controls or the editor. */
@@ -438,17 +456,21 @@ export function replaceShowFrame(screen: SVGSVGElement, ...children: Node[]): vo
   const active = screen.ownerDocument.activeElement;
   const action = active && screen.contains(active) ? active.closest(".show-link[data-object]") : null;
   const id = action?.getAttribute("data-object");
-  screen.replaceChildren(...children);
+  const retained = children.find(node => node.parentNode === screen && node instanceof Element && node.hasAttribute("data-superimposed-plane"));
+  if (retained) {
+    for (const child of [...screen.childNodes]) if (child !== retained) child.remove();
+    for (const child of children) if (child !== retained) screen.insertBefore(child, retained);
+  } else screen.replaceChildren(...children);
   if (!id) return;
   const next = screen.querySelector<SVGElement>(`.show-link[data-object="${CSS.escape(id)}"]`);
   if (!next && !screen.hasAttribute("tabindex")) screen.setAttribute("tabindex", "0");
   (next ?? screen).focus({preventScroll: true});
 }
 
-export function draw(scene: Scene, { selection, activate, gridStep }: DrawOptions = {}): SVGGElement {
+export function draw(scene: Scene, { selection, activate, gridStep, background = true }: DrawOptions = {}): SVGGElement {
   const { width: cw, height: ch } = scene.canvas;
   const layer = s("g");
-  layer.append(s("rect", { attrs: { width: cw, height: ch, fill: color(scene.background.fill, "#ffffff") } }));
+  if (background) layer.append(s("rect", { attrs: { width: cw, height: ch, fill: color(scene.background.fill, "#ffffff") } }));
   if (selection && gridStep) {
     layer.append(
       s("pattern", { attrs: { id: "spt-grid", width: gridStep, height: gridStep, patternUnits: "userSpaceOnUse" } },
@@ -458,6 +480,10 @@ export function draw(scene: Scene, { selection, activate, gridStep }: DrawOption
   }
   for (const c of scene.commands) {
     const { width, height } = c.bounds;
+    if (selection && c.superimposed && c.superimposed.source_slide_id !== scene.slide_id) {
+      layer.append(s("g", { attrs: { transform: place(c, c.bounds), "pointer-events": "none", "data-layer-preview": c.id } }, body(c)));
+      continue;
+    }
     if (c.master) {   // template art: shown, but nothing to select or click
       layer.append(s("g", { attrs: { transform: place(c, c.bounds), "pointer-events": "none", "data-master": "" } }, body(c)));
       continue;
@@ -478,7 +504,7 @@ export function draw(scene: Scene, { selection, activate, gridStep }: DrawOption
     if (selection) {
       node.classList.add("object-hit");
       if (selection.has(c.id)) node.append(s("rect", { attrs: { width, height, class: "selection" } }));
-    } else if (activate && c.action && (c.action.kind !== "sequence" || c.action.trigger === "activate") && opacity > 0) {
+    } else if (activate && c.superimposed?.mode !== "click_through" && c.action && (c.action.kind !== "sequence" || c.action.trigger === "activate") && opacity > 0) {
       node.classList.add("show-link");
       node.setAttribute("role", c.action.kind === "sequence" ? "button" : "link");
       node.setAttribute("tabindex", "0");
@@ -490,6 +516,9 @@ export function draw(scene: Scene, { selection, activate, gridStep }: DrawOption
         e.stopPropagation();
         if (!e.repeat) activate(c.id);
       });
+    } else if (activate && c.superimposed?.mode === "direct" && opacity > 0) {
+      node.classList.add("show-layer");
+      node.addEventListener("click", e => e.stopPropagation());
     } else node.setAttribute("pointer-events", "none");
     layer.append(node);
   }
