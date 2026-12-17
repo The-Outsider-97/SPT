@@ -28,7 +28,7 @@ def test_a_failed_gate_makes_the_command_fail(monkeypatch, capsys):
     assert "NOT READY: types failed" in out and "Browser suites were left out" in out
     monkeypatch.setattr(release_check, "gate_types", lambda: ("passed", "ok"))
     assert release_check.main(["--quick"]) == 1
-    assert "node incomplete" in capsys.readouterr().out
+    assert "node, agents incomplete" in capsys.readouterr().out
 
 
 def test_skipped_python_or_node_tests_are_not_release_passes(monkeypatch):
@@ -41,7 +41,7 @@ def test_skipped_python_or_node_tests_are_not_release_passes(monkeypatch):
 def test_full_release_requires_all_gates(monkeypatch, tmp_path):
     import json
     monkeypatch.setattr(release_check, "environment", lambda: {})
-    for name in ("gate_types", "gate_build", "gate_node", "gate_pair", "gate_tree", "gate_tracked"):
+    for name in ("gate_types", "gate_build", "gate_node", "gate_pair", "gate_tree", "gate_tracked", "gate_agents"):
         monkeypatch.setattr(release_check, name, lambda: ("passed", "ok"))
     monkeypatch.setattr(release_check, "gate_python", lambda quick: ("passed", "20 passed"))
     path = tmp_path / "report.json"
@@ -54,7 +54,7 @@ def test_full_release_requires_all_gates(monkeypatch, tmp_path):
 
 def passing(monkeypatch):
     monkeypatch.setattr(release_check, "environment", lambda: {})
-    for name in ("gate_types", "gate_build", "gate_node", "gate_pair", "gate_tree", "gate_tracked"):
+    for name in ("gate_types", "gate_build", "gate_node", "gate_pair", "gate_tree", "gate_tracked", "gate_agents"):
         monkeypatch.setattr(release_check, name, lambda: ("passed", "ok"))
     monkeypatch.setattr(release_check, "gate_python", lambda quick: ("passed", "20 passed"))
 

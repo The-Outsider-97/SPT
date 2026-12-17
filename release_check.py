@@ -13,6 +13,8 @@ Gates, in order:
   6. tracked: every file under ``dist/`` is tracked by git (an ignore rule once left new compiled modules out of the repository)
   7. python: format, application, shared-server and browser tests, with counts from the JUnit record and every skip listed
   8. node: the Node browser suite (unless --quick)
+  9. agents: the live SLAI agents (Reader, Language, Privacy, Provenance) do their work through the running server (unless --quick);
+     a provider that cannot run makes this gate incomplete, with the reason, and the feature that needs it refuses instead of substituting
 
 Strict mode (the default) ends in one of three decisions: ``ready`` (every gate passed), ``not_ready`` (a gate failed) or ``incomplete``
 (a gate was skipped, left out, or could not show it ran what it claims). Only ``ready`` exits 0. ``--quick`` never says ``ready``: it exists
@@ -222,6 +224,21 @@ def gate_node():
     return status, detail, {"command": command[1:], "stages_reported_passed": len(stages), "skips": skips}
 
 
+def gate_agents():
+    command = [sys.executable, "-m", "applications.spt.tests.qualify_agents"]
+    code, text, seconds = run(command, env={"PYTHONPATH": str(ROOT)}, timeout=900)
+    try:
+        found = json.loads(text[text.index("{"):text.rindex("}") + 1])
+    except ValueError:
+        return "failed", f"the qualification did not report ({seconds} s):\n" + "\n".join(text.splitlines()[-8:]), {"command": command[1:]}
+    broken = [k for k, c in found["checks"].items() if not c.get("ok")]
+    absent = found["not_working"]
+    status = "failed" if broken else "incomplete" if absent else "passed"
+    detail = f"{len(found['capabilities']) - len(absent)} of {len(found['capabilities'])} capabilities working, checks failing: {broken or 'none'} ({seconds} s)"
+    detail += "".join(f"\n  unavailable {k}: {v}" for k, v in absent.items())
+    return status, detail, {"command": command[1:], "report": found}
+
+
 def human(report):
     """The same facts as the JSON, for a person reading the evidence."""
     env = report["environment"]
@@ -264,6 +281,7 @@ def main(argv=None):
     gates = [("pair", gate_pair), ("tree", gate_tree), ("types", gate_types), ("build", gate_build), ("tracked", gate_tracked),
              ("python", lambda: gate_python(args.quick))]
     gates.append(("node", (lambda: ("incomplete", "Browser suites were left out (--quick).")) if args.quick else gate_node))
+    gates.append(("agents", (lambda: ("incomplete", "Live agent qualification was left out (--quick).")) if args.quick else gate_agents))
     print(json.dumps(report["environment"], indent=2))
     for name, gate in gates:
         began = time.time()
