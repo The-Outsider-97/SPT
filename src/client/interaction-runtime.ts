@@ -7,7 +7,8 @@ export type Variable = { id: string; name: string; type: ScalarKind; default?: S
 export type Binding = { text?: Expr; visible?: Expr };
 export type Step = { op: "set"; variable: string; value: Expr } | { op: "navigate"; slide_id: string } |
   { op: "feedback"; value: Expr } | { op: "return" | "cue" | "dismiss_feedback" };
-export type Sequence = { kind: "sequence"; trigger: "activate"; steps: Step[]; condition?: Expr; else_steps?: Step[]; slide_id?: never };
+export type AutomaticEvent = "slide_enter" | "slide_leave" | "cue_complete" | "variable_change";
+export type Sequence = { kind: "sequence"; trigger: "activate" | AutomaticEvent; watch?: string; steps: Step[]; condition?: Expr; else_steps?: Step[]; slide_id?: never };
 export type Values = Record<string, Scalar>;
 const MAX = 1_000_000_000;
 
@@ -122,4 +123,29 @@ export function bindScene<C extends BoundCommand, S extends { commands: C[] }>(s
     return [copy];
   });
   return { ...scene, commands };
+}
+
+/** Identical bounded staged event semantics to native spt_interactions.dispatch. */
+export function dispatch(actions: Sequence[], records: Variable[], values: Values, feedback: string, bindings: Binding[], event: AutomaticEvent, before?: Values) {
+  if (!["slide_enter", "slide_leave", "cue_complete", "variable_change"].includes(event) || actions.length > 32) throw Error("Invalid automatic event batch.");
+  let staged: Values = Object.assign(Object.create(null), values);
+  const changed = new Set(Object.keys(staged).filter(key => before && before[key] !== staged[key]));
+  const fired = new Set<number>();
+  function apply(index: number, action: Sequence) {
+    const previous = staged;
+    const result = plan(action, records, staged, feedback, bindings, false, false);
+    if (result.terminal) throw Error("Automatic events cannot navigate, return or advance cues.");
+    staged = result.values; feedback = result.feedback;
+    for (const key of Object.keys(staged)) if (previous[key] !== staged[key]) changed.add(key);
+    fired.add(index);
+  }
+  if (event !== "variable_change") actions.forEach((action, index) => {
+    if (action.trigger === event) apply(index, action);
+  });
+  for (;;) {
+    const index = actions.findIndex((a, i) => !fired.has(i) && a.trigger === "variable_change" && changed.has(a.watch ?? ""));
+    if (index < 0) break;
+    apply(index, actions[index]);
+  }
+  return { values: staged, feedback };
 }

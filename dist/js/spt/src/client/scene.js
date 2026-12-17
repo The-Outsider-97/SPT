@@ -412,7 +412,7 @@ export function draw(scene, { selection, activate, gridStep } = {}) {
             if (selection.has(c.id))
                 node.append(s("rect", { attrs: { width, height, class: "selection" } }));
         }
-        else if (activate && c.action && opacity > 0) {
+        else if (activate && c.action && (c.action.kind !== "sequence" || c.action.trigger === "activate") && opacity > 0) {
             node.classList.add("show-link");
             node.setAttribute("role", "link");
             node.setAttribute("tabindex", "0");

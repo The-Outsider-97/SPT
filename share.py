@@ -225,7 +225,7 @@ def _segments(document, slide_id, timeline, budget=None):
     """What happens on arrival and after each click, sampled so the page needs no timeline engine of its own."""
     if budget is None:
         budget = [120000, 32 * 1024 * 1024]
-    cues = sum(t.get("trigger") == "on-click" for t in timeline["tracks"])
+    cues = sum(t.get("trigger") == "on-click" and not t.get("muted") for t in timeline["tracks"])
     interval = 1/60 if any(t.get("morph") for t in timeline["tracks"]) else STEP
     clicks, segments, start = [], [], 0.0
     for number in range(cues + 1):
@@ -246,7 +246,9 @@ def _segments(document, slide_id, timeline, budget=None):
             for _, sound, at in sound_cues(timeline, end, clicks, False)
             if at >= start - 1e-9 and (number == 0 or at >= clicks[-1]["time"] - 1e-9)
         ]
-        segments.append({"frames": frames, "sounds": sounds, "step": step})
+        reduced_end = active_until(timeline, start, clicks, True)
+        segments.append({"frames": frames, "sounds": sounds, "step": step,
+                         "duration": end - start, "reduced_duration": max(0., reduced_end - start)})
         start = end + STEP
     return segments
 
@@ -287,6 +289,9 @@ def show_data(document):
                 "transition": slide["transition"],
                 "scene": scene,
                 "segments": segments,
+                "automatic": [e["action"] for e in slide["elements"]
+                              if (e.get("action") or {}).get("kind") == "sequence"
+                              and e["action"].get("trigger") != "activate"],
             }
         )
     # A click can branch from any completed segment, including a hidden slide.
