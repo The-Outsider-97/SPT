@@ -1,6 +1,6 @@
 {
  "format": 1,
- "built": "2026-12-17T20:20:16+00:00",
+ "built": "2026-12-18T19:53:37+00:00",
  "files": {
   "spt/src/client/assistant.ts": "75217289d8f018b01ed04e3317a4aa19d7c3c97cf68290f3013e62498f20daa0",
   "spt/src/client/clipboard.ts": "2075114ecdfcd51151bff96364637140bf7729bed9cac3b974603d06cd5b932a",
@@ -12,9 +12,10 @@
   "spt/src/client/format-attributes.ts": "596ead401c88af14aab1cea57f6c4b4e8e90b308d61cf9f19627433a5bf64cfe",
   "spt/src/client/groups.ts": "1df42a0738f17f53b612e69e7c5a45d7575b55bef5f4f01e5f5bff8031db1e6a",
   "spt/src/client/home.ts": "efdc9a11ff1498351d9397151f2fb63ef82152aaa0e36de6fb07143fd4132b55",
-  "spt/src/client/index.html": "44735ccdb1fd8f07505bcc62da3deacd662f3916db4095658149b26eb9f79b9c",
+  "spt/src/client/index.html": "c2fcc1ffb0b1a6ca3739b227e907e90a32e858b7881f0c7c722dafcc9fd83f5c",
   "spt/src/client/interaction-runtime.ts": "3139ab93d3b00b63a2179c7e998378010f2e3dc1f69ccfd892702190392eefda",
   "spt/src/client/interaction-tools.ts": "d7792a6a4e51e6e7c6bc6b807ab85fc549a8e8544e0ffc3dbd52259a838db5e0",
+  "spt/src/client/keyplace.ts": "6981fe98c42e79d2e56d24297ca8271088a7f78c810e555dd4fa6ec6263649e2",
   "spt/src/client/keytools.ts": "de00a6f31d096658cd8139862054f4c4acd3dca1a76bbe1f07f5b381668c9129",
   "spt/src/client/kit.ts": "dd4c7c5282dca67c3763d02c674fee4f570cd5fe1508201b22c80e0db04ecb0c",
   "spt/src/client/layers.ts": "b524f64d0f7701f1a52758e4cf6d12d8e7696a4144cba7ee451a27ad7ef56af2",
@@ -48,7 +49,7 @@
   "spt/src/client/tabs.ts": "1603f0dab0358874894ee3d7cb1ae905f28d654a3d982b6d56e16272513df91f",
   "spt/src/client/templates.ts": "99b59425ec056233171f7931f60ecc2d8679e03d9ed50328f8f5c22cbf39a97c",
   "spt/src/client/textmodel.ts": "59df68fc946b192e1e5f713097b5cedb51b90ad7d0496153fb0ddfe382964c2c",
-  "spt/src/client/timeline.ts": "568bcc092239470d9b63e327d4634bd9555e44a9e43a507bd9f80830d1f394c1",
+  "spt/src/client/timeline.ts": "9649bb260b9a777540d68b9a2dd77651106f979fac9faa90ca665b6c119e0352",
   "spt/src/client/transitions.ts": "1fdcd8b6136acf759ef9da554a892cc1eff3861c5e81d40bf759f7e01086631d",
   "spt/src/client/types.ts": "bb9523b3825eafb8b7f02a34213160e8f827d0452f9500a0443d2ecd381cccbf",
   "spt/src/client/uploads.ts": "488670dbbcbf4ec6c723e9c89f4f1c603ba235dd1683cca5d84de09e9c2c5f41",

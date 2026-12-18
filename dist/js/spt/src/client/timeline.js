@@ -6,6 +6,7 @@ import { openMorph } from "./morph.js";
 import { outlineOf, vertices } from "./vertices.js";
 import { localPoint } from "./mode.js";
 import { keyTools } from "./keytools.js";
+import { begin, place } from "./keyplace.js";
 const $ = (id) => document.getElementById(id);
 const select = (id) => document.getElementById(id);
 const n = (id) => Number($(id).value);
@@ -137,6 +138,7 @@ export function timeline(editor, finish, stopFX, handles, editPath) {
         const geometry = p === "geometry";
         const group = keys?.selected() > 0;
         $("timeAdd").disabled = !can;
+        $("timeAddProperty").disabled = !can;
         $("timeDelete").disabled = !k && !group;
         $("timeDuplicate").disabled = !k && !group;
         $("timeMove").disabled = $("timeNew").disabled = !group && (!k || k.offset === 0 || k.offset === 1);
@@ -473,49 +475,47 @@ export function timeline(editor, finish, stopFX, handles, editPath) {
         const easing = $("timeEase").value;
         return { offset, value, easing, ...(easing === "custom" ? { curve: $("curveCoords").value.split(",").map(Number) } : {}) };
     }
-    function operations(values) {
+    /** `exact`: the values are the object as it is (a pose or a gesture), so the timing boxes do not rewrite existing tracks. */
+    function operations(values, exact = false) {
         const item = single();
         if (!item || item.locked)
             throw Error("Select an unlocked object.");
         const list = structuredClone(tracks()), ops = [];
-        const implicit = $("timeLock").checked && ("scale_x" in values || "scale_y" in values);
-        if (implicit)
+        // Lock scale ties the two axes together when only one of them is given
+        if ($("timeLock").checked && ("scale_x" in values) !== ("scale_y" in values))
             values.scale_x = values.scale_y = values.scale_x ?? values.scale_y;
+        const implicit = "scale_x" in values && "scale_y" in values && $("timeLock").checked;
         for (const [p, value] of Object.entries(values)) {
             let t = list.find(t => t.target_id === item.id && t.property === p && t.effect === "keyframe");
             if (!t) {
                 t = { id: crypto.randomUUID(), target_id: item.id, property: p, effect: "keyframe", order: list.length, easing: "linear" };
                 timing(t);
+                if (exact)
+                    t.relative = false; // the values are the object as it is, not a change to it
                 const initial = t.relative ? 0 : base(item, p);
                 if (p === "geometry" && !item.payload.geometry && item.kind === "shape")
                     ops.push({ op: "update_element", element_id: item.id, updates: { payload: { ...item.payload, geometry: initial } } });
-                t.keyframes = [frame(initial, 0), frame(initial, 1)];
+                // The object starts as it is and the first key says where it is by `time`; the track then ends there and holds.
+                Object.assign(t, begin(initial, value, time, (v, offset) => frame(v, offset)));
                 list.push(t);
+                continue;
             }
-            if (p === prop.value || implicit)
+            if (!exact && (p === prop.value || implicit))
                 timing(t);
-            const offset = Number(((time - start(t)) / (t.duration || 1)).toFixed(9));
-            if (offset < 0 || offset > 1)
-                throw Error("Set a time within this track, or extend its duration.");
-            const index = t.keyframes.findIndex(f => Math.abs(f.offset - offset) < 1e-8 || close(at(t, f), time));
-            const next = frame(value, offset);
-            if (index < 0)
-                t.keyframes.push(next);
-            else
-                t.keyframes[index] = { ...next, offset: t.keyframes[index].offset };
-            t.keyframes.sort((a, b) => a.offset - b.offset);
+            place(t, time, frame(value, 0), start(t));
         }
         return [...ops, sequence(list)];
     }
-    async function apply(values) {
+    async function apply(values, exact = false) {
         try {
-            const changes = operations(values), item = single(), before = editor.model.revision;
+            const changes = operations(values, exact), item = single(), before = editor.model.revision;
             draft = "";
             const work = editor.edit(changes);
             if (item)
                 for (const p of Object.keys(values))
                     void editor.draft.applied("keyframe:" + item.id + ":" + p, before, work); // the key is in the document now
             await work;
+            lastTrack = ""; // a key outside a track changes its span, so the timing boxes read it again
         }
         catch (e) {
             msg(String(e));
@@ -540,6 +540,30 @@ export function timeline(editor, finish, stopFX, handles, editPath) {
             }
         });
     }
+    /** What a property is at the playhead: the key that is there, else the object's own value (as a change, for a relative track). */
+    function valueAt(item, c, p) {
+        const t = find(p), key = selected(t);
+        if (key)
+            return key.value;
+        const value = base(item, p, c);
+        return t?.relative ? value - base(item, p) : value;
+    }
+    const POSES = {
+        transform: ["x", "y", "scale_x", "scale_y", "rotation"],
+        appearance: ["opacity", "fill_color", "stroke_color", "text_color"],
+        shape: ["geometry"]
+    };
+    /** The properties Set key records for this object. "All" leaves out the outline of a plain shape: keying it turns the shape into a free outline. */
+    function poseOf(scope, item) {
+        const have = new Set(Array.from(prop.options).map(o => o.value));
+        const list = scope === "all" ? [...POSES["transform"], ...POSES["appearance"], ...POSES["shape"]] : POSES[scope] ?? [];
+        if (scope === "all" || scope === "transform")
+            for (const p of ["width", "height"])
+                if (find(p))
+                    list.push(p); // a size that is already animated is keyed with the rest
+        return list.filter(p => have.has(p) && (p !== "text_color" || item.kind === "text") &&
+            (p !== "geometry" || scope === "shape" || !!item.payload.geometry || item.kind === "sdrw" || !!find("geometry")));
+    }
     /** Convert ordinary canvas gestures and inspector edits to keys before the transaction is sent. */
     function capture(ops) {
         if (!recording() || !ops.length || ops.some(o => o.op === "set_animation_sequence"))
@@ -548,13 +572,7 @@ export function timeline(editor, finish, stopFX, handles, editPath) {
         if (!c || !item)
             throw Error("Select one object to edit keyframes.");
         const values = {};
-        const current = (p) => {
-            const t = find(p), key = selected(t);
-            if (key)
-                return key.value;
-            const value = base(item, p, c);
-            return t?.relative ? value - base(item, p) : value;
-        };
+        const current = (p) => valueAt(item, c, p);
         for (const op of ops) {
             const o = op;
             if (o.op === "arrange_elements" && o.mode === "move" && o.element_ids.length === 1 && o.element_ids[0] === item.id) {
@@ -589,7 +607,7 @@ export function timeline(editor, finish, stopFX, handles, editPath) {
             else
                 throw Error("Turn off recording before editing the base slide.");
         }
-        return Object.keys(values).length ? operations(values) : [];
+        return Object.keys(values).length ? operations(values, true) : [];
     }
     async function changeKey(t, k, when, copy = false) {
         const list = structuredClone(tracks());
@@ -620,7 +638,24 @@ export function timeline(editor, finish, stopFX, handles, editPath) {
         }
         await editor.edit([sequence(list)]);
     }
+    /** Set key: the object as it is at the playhead, as a key on each of its properties in the chosen group. */
     $("timeAdd").onclick = () => {
+        const item = single(), c = source();
+        if (!item || !c)
+            return msg("Select one object to set a key.");
+        const names = poseOf(select("timeScope").value, item);
+        if (!names.length)
+            return msg("This object has nothing in that group to key.");
+        const values = {};
+        for (const p of names)
+            values[p] = structuredClone(valueAt(item, c, p));
+        draft = "";
+        record.checked = true;
+        msg("Set " + names.length + (names.length === 1 ? " key" : " keys") + " on “" + item.name + "” at " + time + " s.");
+        void apply(values, true);
+    };
+    /** Key the one property chosen in the list with the value typed beside it. */
+    $("timeAddProperty").onclick = () => {
         const p = prop.value;
         const value = p === "geometry" ? (command()?.geometry || outlineOf(single())) : p === "font_family" || p.endsWith("color") ? key.value :
             ["strike", "italic", "underline"].includes(p) ? ["yes", "true", "1", "on"].includes(key.value.toLowerCase()) : key.valueAsNumber;
