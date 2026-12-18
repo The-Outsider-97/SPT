@@ -352,8 +352,8 @@
           <div class="row">
             <label class="record" title="Off: changes edit the object itself. On: changes at the playhead become keys."><input type="checkbox" id="timeRecord"> Record keys</label><span id="timeMode" class="mode-badge" role="status">Base editing</span>
             <select id="timeProp" aria-label="Property"></select>
-            <label>Value <input id="timeKey" type="text"></label><input id="timeColor" type="color" aria-label="Key color" hidden>
-            <button id="timeAdd">Set key</button><button id="timeDuplicate">Duplicate</button><button id="timeDelete">Delete key</button>
+            <label>Value <input id="timeKey" type="text"></label><input id="timeColor" type="color" aria-label="Key color" hidden><button type="button" id="timeAddProperty" title="Key only the property chosen here, with this value">Key property</button>
+            <button id="timeAdd" title="Key the object as it is at the playhead: position, scale, rotation, colours and shape">Set key</button><select id="timeScope" aria-label="What Set key records"><option value="all">Everything</option><option value="transform">Position, scale, rotation</option><option value="appearance">Colour and opacity</option><option value="shape">Shape (deformation)</option></select><button id="timeDuplicate">Duplicate</button><button id="timeDelete">Delete key</button>
             <label>Move to (s)<input type="number" id="timeNew" min="0" step="0.01"></label><button id="timeMove">Move key</button>
             <button id="timeSingle">Play track</button><button type="button" id="timePath" title="Change where the motion path goes">Edit path</button><button type="button" id="timeConvert" title="Turn the motion path into x and y keys. It looks exactly the same; Undo brings the path back.">Path → keys</button><button type="button" id="timeToPath" title="Turn relative x and y keys into a motion path, when they map exactly">Keys → path</button><button type="button" id="timeMorph">Create Morph</button><button id="vertices">Vertices</button>
           </div>

@@ -247,9 +247,20 @@ The save indicator tells the states apart: **Pending edits** (still on the way),
 
 ## Record an animation
 
+The short way:
+
+1. Select an unlocked object and open the **Keyframe timeline**. Put the object where it starts.
+2. Press **Set key** at 0 s. The object is keyed as it is: position, scale, rotation, opacity, fill and stroke colour (and text colour for text), and its outline if it has been reshaped. The choice beside the button limits that to **Position, scale, rotation**, **Colour and opacity** or **Shape (deformation)**. Keying the shape of a plain rectangle turns it into a free outline, so **Everything** leaves that out until you ask for it with **Shape**.
+3. Move the playhead to a later time and change the object: drag or rotate it, type in the inspector, change its colour, or edit its points. While keys are being set each change becomes a key at the playhead. Press **Set key** again to key the whole pose at that time.
+4. Play it. The object moves from its first pose to its last and then stays there. A key set after the last one extends the track, a key set before the first one starts it earlier, and a key between two keys is inserted; no key moves in time when another is added. A track whose first key is set later than 0 s starts from the object as it was.
+
+**Key property** keys only the property chosen in the list, with the value typed beside it. **Set key** and **Key property** switch **Record keys** on, so the changes you make afterwards are keys. When you open the timeline on an object that already has keys, check **Record keys** before moving it: with it off a change edits the object's own value, which its keys override.
+
+The longer way, for control over timing:
+
 1. Select an unlocked object. Choose **Motion** or **Keyframe timeline** in **Animation sequence**. Expand the object's property rows.
-2. Under **Timing, easing and anchors**, set duration, delay, trigger and repetitions. For a first example use three seconds and Absolute.
-3. Choose a property, enter a time and value, then **Set key**. A new track starts with the authored value at its two ends. Set the final value at the duration first, then add intermediate states. A diamond selects a key. **Edit keyframes** records supported gestures and inspector edits at the playhead. Turn it off to edit the base object.
+2. Under **Timing, easing and anchors**, set trigger, repetitions, easing and the other options for the next track you make; **Apply timing** changes an existing track.
+3. A diamond selects a key. **Edit keyframes** records supported gestures and inspector edits at the playhead. Turn it off to edit the base object.
 4. Drag interior keys, or specify **Move to (s)** and choose **Move key**. Duplicate inserts a key between neighbors. Delete removes an interior key. A two-key track can be removed entirely. Endpoints of longer tracks stay at offsets zero and one.
 5. The selected key's easing applies toward the next key. Choose **Apply timing** to change timing or easing. For custom easing, drag the two controls or edit the four coordinates. Select **Play track** to isolate one property. Play, Pause, Stop and Restart operate on the sequence. Scrub or zoom to inspect details.
 
